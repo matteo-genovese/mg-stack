@@ -18,6 +18,7 @@ EXCLUDED_PATH_PARTS = (
 )
 EXCLUDED_SUFFIXES = (".d.ts", ".min.js", ".gen.ts", ".generated.ts", "_pb2.py")
 CATCH_ALL_NAMES = {"utils", "helpers", "common", "misc", "stuff"}
+TEST_PATH_PARTS = {"test", "tests", "__tests__", "e2e", "fixtures", "spec"}
 
 JS_EXT = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"}
 PY_EXT = {".py"}
@@ -42,7 +43,7 @@ RULES = (
           "explicit `any`; use a real type or `unknown` + narrowing"),
     _rule("ts-directive-reason", "FAIL", r"@ts-(ignore|nocheck|expect-error)\s*(\*/)?\s*$", JS_EXT,
           "@ts-* directive without a reason on the same line"),
-    _rule("eslint-disable-reason", "FAIL", r"eslint-disable(-next-line|-line)?(?![^\n]*--\s*\S)", JS_EXT,
+    _rule("eslint-disable-reason", "FAIL", r"eslint-disable(-next-line|-line)?(?![^\n]*--\s*\w)", JS_EXT,
           "eslint-disable without `-- reason`"),
     _rule("empty-catch", "FAIL", r"catch\s*(\([^)]*\))?\s*\{\s*\}|\.catch\(\s*\(\s*\w*\s*\)\s*=>\s*(\{\s*\}|undefined|null)\s*\)",
           JS_EXT, "swallowed error (empty catch)"),
@@ -75,6 +76,18 @@ class Finding:
 def extension_of(path: str) -> str:
     name = path.rsplit("/", 1)[-1]
     return "." + name.rsplit(".", 1)[-1] if "." in name else ""
+
+
+def is_test_path(path: str) -> bool:
+    """Test fixtures: any test-like path segment or a conventional test file name."""
+    parts = [part for part in path.replace("\\", "/").split("/") if part not in ("", ".")]
+    if any(part in TEST_PATH_PARTS for part in parts):
+        return True
+    name = parts[-1] if parts else ""
+    if name == "conftest.py" or (name.startswith("test_") and name.endswith(".py")) \
+            or name.endswith("_test.py"):
+        return True
+    return ".test." in name or ".spec." in name
 
 
 def is_source(path: str) -> bool:
@@ -117,6 +130,20 @@ def check_size(path: str, text: str, previous_lines: int | None) -> list[Finding
 
 EXCEPT_HEADER = re.compile(r"^\s*except\b[^#]*:\s*(#.*)?$")
 PASS_ONLY = re.compile(r"^\s*pass\s*(#.*)?$")
+# A reason is a word after `--` inside a real `//` or `/* */` comment (not `-- */`, not a string).
+ESLINT_DISABLE_REASON = re.compile(r"(?://|/\*)\s*eslint-disable(-next-line|-line)?\b[^\n]*--\s*\w")
+ESLINT_DISABLE_ANY_PREV = re.compile(r"^\s*(?://|/\*)\s*eslint-disable-next-line\b[^\n]*no-explicit-any[^\n]*--\s*\w")
+
+
+def _any_allowed(line_no: int | None, text: str, previous: dict[int, str]) -> bool:
+    """An `any` is allowed by a reasoned eslint-disable on the same or the previous added line."""
+    if ESLINT_DISABLE_REASON.search(text):
+        return True
+    if line_no is None:
+        return False
+    prior = line_no - 1
+    return _adjacent(prior, line_no) and prior in previous \
+        and bool(ESLINT_DISABLE_ANY_PREV.search(previous[prior]))
 
 
 def _adjacent(first: int | None, second: int | None) -> bool:
@@ -134,15 +161,24 @@ def check_except_pass_block(path: str, added: list[tuple[int | None, str]]) -> l
     return findings
 
 
-def check_added_lines(path: str, added: list[tuple[int | None, str]]) -> list[Finding]:
+def check_added_lines(path: str, added: list[tuple[int | None, str]],
+                      rel_path: str | None = None) -> list[Finding]:
+    """`rel_path` (repo-relative) decides test-path exemptions; `path` is what findings report."""
     ext = extension_of(path)
+    test_path = is_test_path(rel_path if rel_path is not None else path)
+    previous = {line_no: text for line_no, text in added if line_no is not None}
     findings = []
     for line_no, text in added:
         for rule in RULES:
             if rule.extensions is not None and ext not in rule.extensions:
                 continue
-            if rule.pattern.search(text):
-                findings.append(Finding(rule.level, path, line_no, rule.name, rule.message))
+            if rule.name == "secret-literal" and test_path:
+                continue
+            if not rule.pattern.search(text):
+                continue
+            if rule.name == "no-any" and _any_allowed(line_no, text, previous):
+                continue
+            findings.append(Finding(rule.level, path, line_no, rule.name, rule.message))
     if ext in PY_EXT:
         findings += check_except_pass_block(path, added)
     return findings

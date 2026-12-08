@@ -59,6 +59,7 @@ There are no automated tests or CI on purpose. Before pushing a change:
 - **`install.sh`:** run it twice against a throwaway home (`HOME=$(mktemp -d) ./install.sh`): the second run must print only the done line, and anything replaced must appear under `~/.agents/mg-stack-backups/`.
 - **`bin/mg-gate`:** run it on a scratch repo with a known violation (exit 1) and a clean change (exit 0), and pipe a Claude Code Edit payload into `mg-gate --hook` (exit 2 on a violation, 0 otherwise).
 - **Privacy:** nothing from your `local.md` (accounts, hosts, company names) in the repo.
+- **Develop in a worktree:** the installed links point at this checkout, so develop on a branch in a separate worktree (`git worktree add`) and keep the installed checkout on `main`; a half-finished change would otherwise become everyone's global rules.
 - Changes to `install.sh` or `bin/` get an independent review (`sol-loop`) before the push.
 
 ## Third-party skills

@@ -102,7 +102,6 @@ configure_antigravity() {
 # Claude Code runs mg-gate after every Edit/Write.
 configure_claude_hook() {
     local cfg="${HOME}/.claude/settings.json" cmd='$HOME/.agents/bin/mg-gate --hook'
-    command -v jq >/dev/null || { log "jq missing: add the mg-gate hook to ${cfg} by hand"; return; }
     mkdir -p "$(dirname -- "${cfg}")"
     [[ -s "${cfg}" ]] || echo '{}' > "${cfg}"
     if ! jq -e --arg c "${cmd}" '[.hooks.PostToolUse[]?.hooks[]?.command] | index($c)' "${cfg}" >/dev/null; then
@@ -184,6 +183,14 @@ install_third_party() {
 }
 
 main() {
+    local missing=() tool
+    for tool in git jq python3; do
+        command -v "${tool}" >/dev/null 2>&1 || missing+=("${tool}")
+    done
+    if (( ${#missing[@]} > 0 )); then
+        log "missing required tool(s): ${missing[*]}"
+        exit 1
+    fi
     install_core
     configure_claude_hook
     [[ "${1:-}" == "--third-party" ]] && install_third_party
