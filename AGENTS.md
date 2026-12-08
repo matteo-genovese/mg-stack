@@ -12,6 +12,7 @@ Global instructions for every coding agent. This file holds only what always app
 | write tests or verify a change | `mg-testing` |
 | touch UI, user-facing copy, a public website or SEO | `mg-interface` |
 | audit a codebase or plan improvements, when asked | `improve` |
+| run a pipeline dispatcher round or work a pipeline issue | `mg-pipeline` |
 
 Several can apply to one task. Skills live in `~/.agents/skills/`. Children don't inherit skills: pass the paths that apply in every brief.
 

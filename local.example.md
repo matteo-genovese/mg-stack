@@ -31,3 +31,14 @@ How to deploy, who owns it, and what never to do by hand. Example:
 ## Other machines
 
 Which machines exist, what may and may not run there.
+
+## Pipeline (`mg-pipeline`)
+
+- Reach the ops agent: `<command that asks a profile one question and prints the answer>`.
+- `max_parallel`: 2
+- Notifications: `<how each ops profile messages the user>`.
+
+| Repo | Ops profile | Deploy after merge |
+| --- | --- | --- |
+| `<owner/repo>` | `<profile>` | automatic (CI → registry → auto-update); ops agent verifies |
+| `<owner/repo>` | `<profile>` | manual: `<what the ops agent runs>` |

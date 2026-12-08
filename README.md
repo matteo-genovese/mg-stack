@@ -31,6 +31,7 @@ Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets o
 | `skills/mg-testing` | Lean testing and real-surface verification |
 | `skills/mg-interface` | UI, copy, public websites, SEO |
 | `skills/mg-web-team` | Team, brand strategy and handoffs for new sites and redesigns |
+| `skills/mg-pipeline` | Issue-driven pipeline: an ops agent drafts issues, T3 builds, auto-merge gate, deploy handoff |
 | `skills/mg-project-verification` | Per-repo `docs/verification.md`: how any agent runs and checks the real project |
 | `bin/mg-gate`, `bin/mg_rules.py` | The gate script and its rules |
 | `templates/` | Import-boundary and dead-code configs for projects (dependency-cruiser, knip, import-linter) |
