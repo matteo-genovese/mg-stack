@@ -21,7 +21,7 @@ The ops agent (Hermes) owns the outer loop: drafting issues, answering product q
 Runs on a schedule; does no coding itself.
 
 1. Read the repo table in `local.md`. Count open issues labeled `pipeline:working` across all repos: `slots = max_parallel − count` (`max_parallel` in `local.md`). No slot or no `pipeline:ready` issue: report "nothing to do" and stop.
-2. Take the oldest `pipeline:ready` issues up to `slots`. For each: remove `pipeline:ready` and `pipeline:proposed`, add `pipeline:working`, comment `Taken by the pipeline`.
+2. Take the oldest `pipeline:ready` issues up to `slots`. For each: remove `pipeline:ready`, `pipeline:proposed` and `pipeline:blocked` (a blocked issue the user marked ready again is retried), add `pipeline:working`, comment `Taken by the pipeline`.
 3. Make sure the repo is a T3 project (`t3_project_list`); if not, `t3_project_clone` it under `~/Projects/<name>` and `t3_project_create` it.
 4. Launch one top-level worker thread per issue with `t3_thread_launch`: that project, `workspaceStrategy` worktree from `origin/<default branch>` with `startFromOrigin: true`, title `pipeline: <repo>#<n> <issue title>`, `modelSelection` set explicitly to the coordinator model of `mg-orchestration` (never inherited: the dispatcher runs on a cheap or local model), message: `Load mg-pipeline and work <issue URL> as a pipeline worker.`
 5. A `pipeline:working` issue whose worker thread no longer exists or has been idle for more than a day goes to `pipeline:blocked` with a comment; tell the ops agent.
