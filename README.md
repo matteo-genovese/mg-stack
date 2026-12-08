@@ -13,7 +13,7 @@ Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets o
 
 ## How it works
 
-- **Cheap by default, frontier when it matters.** A coordinator (Opus) writes the spec and routes the work: free OpenCode models and a local model take direct, well-specified tasks; a frontier implementer takes big, important code; independent reviewers (GPT Sol, or a three-provider council) check it before anything ships.
+- **Cheap by default, frontier when it matters.** A coordinator (Opus) writes the spec and routes the work: free OpenCode models and a local model take direct, well-specified tasks; a frontier implementer takes big, important code; an independent reviewer (GPT Sol) checks it before anything ships, and a three-provider council settles hard technical decisions.
 - **Spec before code.** Every non-trivial task starts by checking whether the thing already exists, grilling the user until nothing is ambiguous, and writing a spec that is also the delegation plan: which slices run in parallel, who builds each one.
 - **Rules that are enforced, not just written.** `mg-gate` checks changed code for size limits, catch-all modules, swallowed errors, type escape hatches and secrets. A mistake that happens twice becomes a gate, a type or a lint rule, never more prose.
 - **Lean tests.** E2E through the real entry point, unit tests only for pure logic, proof before done, few permanent tests.

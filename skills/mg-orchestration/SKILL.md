@@ -1,6 +1,6 @@
 ---
 name: mg-orchestration
-description: Coordinator playbook for the software factory. Which model does what, routing by task size and risk, roles, the build-review-ship flow (sol-loop, council, full stop/full send), loop budgets, provider fallback and delegation rules. Load before delegating, choosing a model, planning who builds what, reviewing or shipping.
+description: Coordinator playbook for the software factory. Which model does what, routing by task size and risk, roles, the build-review-ship flow (sol-loop, full stop/full send), the council for hard technical decisions, loop budgets, provider fallback and delegation rules. Load before delegating, choosing a model, planning who builds what, reviewing or shipping.
 ---
 
 # Factory orchestration
@@ -41,7 +41,7 @@ Size the task first; risk overrides size. Non-trivial work starts with the `mg-s
 | --- | --- | --- |
 | **Trivial** (typo, one-line config, rename, doc) | Coordinator directly | No delegation, no spec. Review only if executable behavior changes. |
 | **Direct** (clear and well-specified, even with real logic: a bug fix, an endpoint, a component, a script, boilerplate, glue, CRUD, docs; ≤ ~300 LOC per slice) | **Free OpenCode models**; `pi` when the work touches secrets/private data or the free models are rate-limited; paid Flash after both | Short `mg-spec-first` → worker → coordinator check → `sol-loop`. A feature made of several direct slices is still direct: split it, run slices in parallel when files don't overlap. |
-| **Important** (architecture, refactors, new modules/projects, concurrency, auth/payments/security, data migrations, performance, ambiguous or cross-cutting work, visual/UI craft, or a direct slice that free models failed twice) | **Orchestrator**, Sonnet as fallback; coordinator for the core pieces. Sonnet stays at `medium`, `high` only on the hardest slice with a stated reason. Mechanical sub-slices still go to free models/`pi` | Full `mg-spec-first` (spec file in the repo) → reviewed milestones → `council` → user checkpoint before the first push. |
+| **Important** (architecture, refactors, new modules/projects, concurrency, auth/payments/security, data migrations, performance, ambiguous or cross-cutting work, visual/UI craft, or a direct slice that free models failed twice) | **Orchestrator**, Sonnet as fallback; coordinator for the core pieces. Sonnet stays at `medium`, `high` only on the hardest slice with a stated reason. Mechanical sub-slices still go to free models/`pi` | Full `mg-spec-first` (spec file in the repo) → milestones reviewed with `sol-loop` → user checkpoint before the first push. |
 
 When a task is clearly important, go straight to the Orchestrator: no cheap attempts first. When it is direct, don't spend Orchestrator quota on it. Sonnet steps in only when every Antigravity account is exhausted or the user asks; never both on one task.
 
@@ -52,17 +52,17 @@ When a task is clearly important, go straight to the Orchestrator: no cheap atte
 - **Implementer.** Follows the brief, the core rules and the skills it was given (`mg-architecture`, `mg-quality`, `mg-testing`, plus `mg-interface` for UI). Runs `mg-gate`, reports changed files, checks and limitations.
 - **Brief for free models and `pi`.** Exact goal, explicit non-goals, exact file list (one responsibility each), exact types/signatures/contracts, real edge cases only, bounded checks (`timeout ...`). Never vague prompts or multi-subsystem dumps.
 - **Reviewer (GPT-6.2 Sol `high`).** Runs through the `sol-loop` skill, fresh thread, read-only. The brief adds the non-goals, `mg-gate` output and check results. Severity map: `blocker` = P0, `should` = P1, `nit` = P2/P3. Also flags new monoliths, layer violations, hardcoding and low-value tests to delete; never asks for unit tests outside pure logic or rewrites of untouched legacy code.
-- **Council (Opus `high`, GPT-6.2 Sol `high`, Orchestrator).** Runs through the `council` skill, read-only, in parallel. For important work before the push, for hard design questions before implementation, and whenever the user says "council".
+- **Council (Opus `high`, GPT-6.2 Sol `high`, Orchestrator).** Runs through the `council` skill, read-only, in parallel. Only for hard technical decisions (architecture or design choices with real alternatives, usually during `mg-spec-first`, or a contested review finding) and whenever the user says "council". Never a code review: reviews are `sol-loop`.
 
 ## Flow
 
 1. **Spec.** `mg-spec-first`: existence check, behaviors and edge cases, user interview, spec with delegation plan, approval.
 2. **Build.** Slices per the spec's delegation plan: free models in parallel when file ownership doesn't overlap, `pi` slices sequentially.
 3. **Coordinator check.** Inspect the diff: modularity, contracts, off-by-one, partial failures (one failed task hiding or aborting the others), initial/boundary states. Run `mg-gate`, lint, typecheck, build and the touched E2E flows. For important changes also run `blast-radius`. Fix tiny glue directly.
-4. **Review.** Direct work: `sol-loop`. Important work: `council`. A code review, not user approval; it does not authorize a push.
+4. **Review.** Always `sol-loop` (one reviewer), for direct and important work. A code review, not user approval; it does not authorize a push.
 5. **Triage (coordinator decides).** Fix blockers inside scope with the smallest fix; decline nits in one line with evidence; never agree just to end the loop. Cut the diff if review grew it.
 6. **Circuit breaker.** If fixing findings would roughly double the diff, spill into unrelated modules or add unrequested machinery, stop: reject as out of scope or ask the user.
-7. **Contested blocker.** Direct work: escalate to the council. Important work, already council-reviewed: the user decides, with both sides in 2-3 lines each.
+7. **Contested blocker.** A finding still disputed after two replies is a technical decision: put it to the council if it is hard, otherwise the user decides, with both sides in 2-3 lines each.
 8. **Ship.** Push only when authorized. "full stop" = carry it to a PR ready to merge (default for important work when the user wants a PR); "full send" = also merge, only when the user says it. Use `file-pr`, `babysit-pr` (in T3: `watch_pull_request`), `leaving-pr-comments`. For old threads/PRs: `catch-up`, `modernize`, `takeover`. Instruction/doc-only edits need no review unless they change executable behavior.
 
 ## Loop budgets and fallback
@@ -71,7 +71,7 @@ Hard limits: exceeding one means change strategy or escalate, never "try again".
 
 - **Cheap workers (free models, `pi`):** a failed slice gets 1 retry on a different free model (or `pi`) with a sharper spec; if it fails again, the coordinator fixes it or escalates it to the Orchestrator. Cancel a run with no file progress for ~15 min or looping on identical tool calls.
 - **Attack the premise:** when two fixes that share an assumption both fail, write the assumption down and test it directly before a third fix.
-- **Review:** `sol-loop` budget 3 rounds (5 only for security, auth, data loss or concurrency with an open blocker); `council` at most 2 rounds. Stop when only nits remain; past the budget, the user decides.
+- **Review:** `sol-loop` budget 3 rounds (5 only for security, auth, data loss or concurrency with an open blocker); `council` at most 2 rounds per decision. Stop when only nits remain; past the budget, the user decides.
 - **Per task:** past ~2x the expected delegations or rounds, pause and report status, cost and blocker.
 - No polling, `sleep` waits or re-reading the same file/thread; wait for host notifications.
 - **Fallback on quota, rate-limit or provider error** (move down one step at once, disclose it): important work Orchestrator account by account → Sonnet; direct work free OpenCode models one after another → `pi` → paid Flash; exploration free OpenCode models → paid Flash → `pi` → Orchestrator; review Sol account by account (else BLOCKED).
