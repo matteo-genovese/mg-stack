@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""mg-gate: check changed code against the software-factory quality rules.
+
+Usage:
+  mg-gate [--base REF]   check working tree + commits since REF (default: origin/HEAD merge-base)
+  mg-gate --hook         Claude Code PostToolUse hook (reads tool JSON on stdin, exit 2 on FAIL)
+Exit codes: 0 pass (warnings allowed), 1 FAIL in diff mode, 2 FAIL in hook mode or bad --base.
+"""
+
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from mg_rules import (  # noqa: E402
+    check_added_lines, check_catch_all_name, check_size, is_source,
+)
+
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+class GitError(RuntimeError):
+    pass
+
+
+def git(*args, cwd=None) -> str | None:
+    """Run git with literal pathspecs (no glob expansion of names like `[id].ts`)."""
+    result = subprocess.run(["git", "--literal-pathspecs", *args], cwd=cwd, capture_output=True,
+                            encoding="utf-8", errors="surrogateescape")
+    return result.stdout if result.returncode == 0 else None
+
+
+def git_paths(*args) -> list[str]:
+    """Run a NUL-delimited git listing (unquoted, any file name); raise on failure."""
+    out = git(*args, "-z")
+    if out is None:
+        raise GitError(f"git {' '.join(args)} failed")
+    return [p for p in out.split("\0") if p]
+
+
+def default_base() -> str | None:
+    for ref in ("origin/HEAD", "origin/main", "origin/master"):
+        merge_base = git("merge-base", "HEAD", ref)
+        if merge_base:
+            return merge_base.strip()
+    return "HEAD" if git("rev-parse", "--verify", "HEAD") else None
+
+
+def previous_line_count(base: str | None, path: str, cwd=None) -> int | None:
+    if base is None:
+        return None
+    old = git("show", f"{base}:{path}", cwd=cwd)
+    return None if old is None else len(old.splitlines())
+
+
+def added_lines_since(base: str | None, path: str) -> list[tuple[int, str]]:
+    if base is None or previous_line_count(base, path) is None:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return list(enumerate(handle.read().splitlines(), start=1))
+    diff = git("diff", "-U0", base, "--", path)
+    if diff is None:
+        raise GitError(f"git diff failed for {path}")
+    added, line_no, in_hunk = [], 0, False
+    for line in diff.splitlines():
+        hunk = HUNK.match(line)
+        if hunk:
+            line_no, in_hunk = int(hunk.group(1)), True
+        elif in_hunk and line.startswith("+"):
+            added.append((line_no, line[1:]))
+            line_no += 1
+    return added
+
+
+def changed_files(base: str | None) -> list[str]:
+    tracked = git_paths("diff", "--name-only", "--diff-filter=ACMR", base) if base else git_paths("ls-files")
+    untracked = git_paths("ls-files", "--others", "--exclude-standard")
+    return sorted(set(tracked + untracked))
+
+
+def run_diff_mode(base: str | None) -> int:
+    top = git("rev-parse", "--show-toplevel")
+    if top is None:
+        print("mg-gate: not inside a git repository", file=sys.stderr)
+        return 1
+    os.chdir(top.strip())
+    if base is not None and git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}") is None:
+        print(f"mg-gate: unknown base '{base}'", file=sys.stderr)
+        return 2
+    base = base or default_base()
+    findings = []
+    try:
+        for path in changed_files(base):
+            if not is_source(path) or not os.path.isfile(path):
+                continue
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+            previous = previous_line_count(base, path)
+            findings += check_catch_all_name(path, previous is None)
+            findings += check_size(path, text, previous)
+            findings += check_added_lines(path, added_lines_since(base, path))
+    except GitError as error:
+        print(f"mg-gate: {error}", file=sys.stderr)
+        return 2
+    for f in findings:
+        location = f"{f.path}:{f.line}" if f.line else f.path
+        print(f"{f.level} {location} [{f.rule}] {f.message}")
+    fails = sum(f.level == "FAIL" for f in findings)
+    print(f"mg-gate: base={base or '(none)'} {fails} FAIL, {len(findings) - fails} WARN")
+    return 1 if fails else 0
+
+
+def edit_changes(edit: dict, current_text: str, offset: int) -> tuple[list[tuple[int, str]], int]:
+    """Lines an Edit really added (not the unchanged context it repeats), with positions that keep
+    neighbours adjacent only when they are adjacent in the edit, and the edit's line-count delta."""
+    old = edit.get("old_string") if isinstance(edit.get("old_string"), str) else ""
+    new = edit.get("new_string") if isinstance(edit.get("new_string"), str) else ""
+    old_lines, new_lines = old.splitlines(), new.splitlines()
+    matcher = difflib.SequenceMatcher(a=old_lines, b=new_lines, autojunk=False)
+    added = [(offset + j, new_lines[j]) for tag, _, _, j1, j2 in matcher.get_opcodes()
+             if tag in ("replace", "insert") for j in range(j1, j2)]
+    times = max(1, current_text.count(new)) if edit.get("replace_all") is True and new else 1
+    return added, (new.count("\n") - old.count("\n")) * times
+
+
+def hook_changes(tool_input: dict, current_text: str) -> tuple[list[tuple[int, str]], int | None]:
+    """Return (positioned added lines, line-count delta or None for a full Write)."""
+    if isinstance(tool_input.get("content"), str):
+        return list(enumerate(tool_input["content"].splitlines(), start=1)), None
+    edits = tool_input.get("edits") if isinstance(tool_input.get("edits"), list) else [tool_input]
+    added, delta = [], 0
+    for index, edit in enumerate(edits):
+        if isinstance(edit, dict):
+            # Separate edits never touch: their positions are a million apart.
+            edit_added, edit_delta = edit_changes(edit, current_text, (index + 1) * 1_000_000)
+            added += edit_added
+            delta += edit_delta
+    return added, delta
+
+
+def previous_size(path: str, payload: dict, text: str, delta: int | None) -> int | None:
+    """File length before this tool call: git HEAD if tracked, else the tool's original, else estimated."""
+    directory = os.path.dirname(path) or "."
+    rel = git("ls-files", "--full-name", "--", os.path.basename(path), cwd=directory)
+    if rel and rel.strip():
+        return previous_line_count("HEAD", rel.strip(), cwd=directory)
+    response = payload.get("tool_response")
+    if isinstance(response, dict) and isinstance(response.get("originalFile"), str):
+        return len(response["originalFile"].splitlines())
+    return None if delta is None else len(text.splitlines()) - delta
+
+
+def run_hook_mode() -> int:
+    """Never break the session: anything unexpected in the payload means 'nothing to check'."""
+    try:
+        payload = json.load(sys.stdin)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return 0
+    if not isinstance(payload, dict) or not isinstance(payload.get("tool_input"), dict):
+        return 0
+    tool_input = payload["tool_input"]
+    path = tool_input.get("file_path")
+    if not isinstance(path, str) or not is_source(path) or not os.path.isfile(path):
+        return 0
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+    added, delta = hook_changes(tool_input, text)
+    findings = check_size(path, text, previous_size(path, payload, text, delta))
+    findings += check_added_lines(path, added)
+    fails = [f for f in findings if f.level == "FAIL"]
+    if not fails:
+        return 0
+    lines = [f"mg-gate: {f.rule}: {f.message}" for f in fails]
+    print(f"{path}\n" + "\n".join(lines) + "\nFix this now (see the mg-quality skill).", file=sys.stderr)
+    return 2
+
+
+def main(argv: list[str]) -> int:
+    # Paths with non-UTF-8 bytes are kept as surrogates; print them escaped instead of crashing.
+    sys.stdout.reconfigure(errors="backslashreplace")
+    sys.stderr.reconfigure(errors="backslashreplace")
+    if argv == ["--hook"]:
+        return run_hook_mode()
+    if "--hook" in argv:
+        print("mg-gate: --hook takes no other arguments", file=sys.stderr)
+        return 2
+    if "--base" in argv:
+        index = argv.index("--base")
+        if index + 1 >= len(argv):
+            print("mg-gate: --base needs a ref", file=sys.stderr)
+            return 2
+        return run_diff_mode(argv[index + 1])
+    return run_diff_mode(None)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

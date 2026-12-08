@@ -1,0 +1,72 @@
+# mg-stack
+
+A software factory for coding agents. One short `AGENTS.md` that every agent reads, a handful of skills that load only when the task needs them, and a gate script that checks the rules instead of trusting agents to remember them.
+
+Works with Claude Code, Codex, OpenCode, Antigravity and Pi (a local model), alone or orchestrated from [T3 Code](https://github.com/pingdotgg/t3code).
+
+## How it works
+
+- **Cheap by default, frontier when it matters.** A coordinator (Opus) writes the spec and routes the work: free OpenCode models and a local model take direct, well-specified tasks; a frontier implementer takes big, important code; independent reviewers (GPT Sol, or a three-provider council) check it before anything ships.
+- **Spec before code.** Every non-trivial task starts by checking whether the thing already exists, grilling the user until nothing is ambiguous, and writing a spec that is also the delegation plan: which slices run in parallel, who builds each one.
+- **Rules that are enforced, not just written.** `mg-gate` checks changed code for size limits, catch-all modules, swallowed errors, type escape hatches and secrets. A mistake that happens twice becomes a gate, a type or a lint rule, never more prose.
+- **Lean tests.** E2E through the real entry point, unit tests only for pure logic, proof before done, few permanent tests.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `AGENTS.md` | Core rules every agent reads, and which skill to load for what |
+| `skills/mg-orchestration` | Models, routing, roles, flow, loop budgets, fallback, delegation |
+| `skills/mg-spec-first` | Pre-code phase: existence check, behaviors, grilling, spec + delegation plan |
+| `skills/mg-architecture` | File responsibility and size, backend layers, frontend slices, refactors |
+| `skills/mg-quality` | Definition of Done and the automated gates |
+| `skills/mg-testing` | Lean testing and real-surface verification |
+| `skills/mg-interface` | UI, copy, public websites, SEO |
+| `skills/mg-web-team` | Team, brand strategy and handoffs for new sites and redesigns |
+| `skills/mg-project-verification` | Per-repo `docs/verification.md`: how any agent runs and checks the real project |
+| `bin/mg-gate`, `bin/mg_rules.py` | The gate script and its rules |
+| `pi/AGENTS.md` | Lean instructions for the local model |
+| `local.example.md` | Template for your private overlay |
+
+## Install
+
+```sh
+git clone https://github.com/matteo-genovese/mg-stack ~/Projects/mg-stack
+cd ~/Projects/mg-stack
+./install.sh                # core: links AGENTS.md, skills, gate, hooks
+./install.sh --third-party  # also fetch the pinned third-party skills below
+```
+
+The installer links `~/.agents/AGENTS.md` to this repo and points `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md` and `~/.gemini/GEMINI.md` at it. It exposes the skills in `~/.agents/skills`, `~/.claude/skills` and `~/.codex/skills`, links `~/.gemini/config/skills` (Antigravity's global skills folder) to it, and adds the `mg-gate` hook to Claude Code. Anything it replaces is moved to `~/.agents/mg-stack-backups/`, not deleted.
+
+## Private overlay
+
+Accounts, machine names, local model servers and deploy routes never go in this repo. Copy `local.example.md` to `~/.agents/local.md` and fill it in; the core and the skills point there.
+
+## Third-party skills
+
+Fetched at pinned versions by `./install.sh --third-party`. All credit to their authors.
+
+| Skills | Source | Version | License |
+| --- | --- | --- | --- |
+| `sol-loop`, `council`, `full-send`, `full-stop`, `file-pr`, `babysit-pr`, `leaving-pr-comments`, `takeover`, `modernize`, `catch-up` | [t3dotgg/tstack](https://github.com/t3dotgg/tstack) | `1a1d7b0` | MIT |
+| `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling` | [mattpocock/skills](https://github.com/mattpocock/skills) | `9169c92` | MIT |
+| `correct`, `blast-radius` | [cursor/plugins (pstack)](https://github.com/cursor/plugins/tree/main/pstack) | `ecaecf2` | MIT |
+| `seo` and the `seo-*` suite | [AgriciDaniel/claude-seo](https://github.com/AgriciDaniel/claude-seo) | `v2.7.1` | MIT |
+
+Also referenced by the factory skills. Install them from their sources (not pinned by the installer):
+
+| Skills | Source | License |
+| --- | --- | --- |
+| `better-ui`, `better-typography`, `better-layout`, `better-colors`, `better-accessibility`, `better-writing`, `better-interface` | [jakubkrehel/skills](https://github.com/jakubkrehel/skills) | MIT |
+| `design-taste-frontend` (`taste-skill`) | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) | see repo |
+| `unslop` | [heydamir/unslop](https://github.com/heydamir/unslop) | CC BY 4.0 |
+| `stop-slop` | [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) | MIT |
+| `karpathy-guidelines` | [multica-ai/andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills) | MIT |
+| `ponytail` | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | MIT |
+| `improve` | [shadcn/improve](https://github.com/shadcn/improve) | MIT |
+| `react-doctor` | [millionco/react-doctor](https://github.com/millionco/react-doctor) | MIT |
+
+## License
+
+[MIT](LICENSE)

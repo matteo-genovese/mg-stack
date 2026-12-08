@@ -1,0 +1,33 @@
+# Local overlay (private)
+
+Copy to `~/.agents/local.md` and fill in. This file is never committed: it holds what is specific to your machines and accounts. The core `AGENTS.md` and the `mg-*` skills point here.
+
+## Accounts
+
+One line per provider instance, as `orchestrator_capabilities` shows them (match by display name; IDs can change).
+
+- Antigravity: `antigravity` (<display name>), `antigravity_2` (<display name>)
+- Codex: `codex` (<display name>), `<instance id>` (<display name>)
+
+## Local model (`pi`)
+
+- Identifier: `<provider/model-id>`
+- Server: `<host:port>`, quantization `<quant>`
+- Limits: keep input ≤ ~<N>k tokens per slice; one inference slot.
+- `thinking`: `off` for mechanical work, `low` for a chore with some logic or a retry; never the host default if it is slow.
+
+## Free model ledger
+
+`~/.agents/free-models.md` (default model, trials, verdicts).
+
+## Deploy route
+
+How to deploy, who owns it, and what never to do by hand. Example:
+
+- Never deploy by hand. SSH into `<host>` and ask the profile that owns the project: `<command>`.
+- Profiles: `<profile>` for `<projects>`; `<profile>` when unsure.
+- Deploy only when the user asked for it.
+
+## Other machines
+
+Which machines exist, what may and may not run there.
