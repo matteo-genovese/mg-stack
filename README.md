@@ -27,6 +27,7 @@ Works with Claude Code, Codex, OpenCode, Antigravity and Pi (a local model), alo
 | `bin/mg-gate`, `bin/mg_rules.py` | The gate script and its rules |
 | `pi/AGENTS.md` | Lean instructions for the local model |
 | `local.example.md` | Template for your private overlay |
+| `free-models.example.md` | Template for your free-model ledger |
 
 ## Install
 
@@ -41,7 +42,17 @@ The installer links `~/.agents/AGENTS.md` to this repo and points `~/.claude/CLA
 
 ## Private overlay
 
-Accounts, machine names, local model servers and deploy routes never go in this repo. Copy `local.example.md` to `~/.agents/local.md` and fill it in; the core and the skills point there.
+Accounts, machine names, local model servers and deploy routes never go in this repo. Copy `local.example.md` to `~/.agents/local.md` and `free-models.example.md` to `~/.agents/free-models.md` (the installer does both if they are missing) and fill them in; the core and the skills point there.
+
+## Changing mg-stack
+
+There are no automated tests or CI on purpose. Before pushing a change:
+
+- **Instructions and skills:** keep `AGENTS.md` short (it loads in every session; Antigravity truncates rule files above 24,000 bytes). Every `skills/*/SKILL.md` needs a `name` equal to its folder and a `description` that says when to load it. Rename a skill everywhere it is referenced.
+- **`install.sh`:** run it twice against a throwaway home (`HOME=$(mktemp -d) ./install.sh`): the second run must print only the done line, and anything replaced must appear under `~/.agents/mg-stack-backups/`.
+- **`bin/mg-gate`:** run it on a scratch repo with a known violation (exit 1) and a clean change (exit 0), and pipe a Claude Code Edit payload into `mg-gate --hook` (exit 2 on a violation, 0 otherwise).
+- **Privacy:** nothing from your `local.md` (accounts, hosts, company names) in the repo.
+- Changes to `install.sh` or `bin/` get an independent review (`sol-loop`) before the push.
 
 ## Third-party skills
 
@@ -52,7 +63,7 @@ Fetched at pinned versions by `./install.sh --third-party`. All credit to their 
 | `sol-loop`, `council`, `full-send`, `full-stop`, `file-pr`, `babysit-pr`, `leaving-pr-comments`, `takeover`, `modernize`, `catch-up` | [t3dotgg/tstack](https://github.com/t3dotgg/tstack) | `1a1d7b0` | MIT |
 | `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling` | [mattpocock/skills](https://github.com/mattpocock/skills) | `9169c92` | MIT |
 | `correct`, `blast-radius` | [cursor/plugins (pstack)](https://github.com/cursor/plugins/tree/main/pstack) | `ecaecf2` | MIT |
-| `seo` and the `seo-*` suite | [AgriciDaniel/claude-seo](https://github.com/AgriciDaniel/claude-seo) | `v2.7.1` | MIT |
+| `seo`, `seo-page`, `seo-technical`, `seo-audit`, `seo-schema`, `seo-sitemap`, `seo-plan` (the rest of the suite is parked in the backups) | [AgriciDaniel/claude-seo](https://github.com/AgriciDaniel/claude-seo) | `v2.7.1` | MIT |
 
 Also referenced by the factory skills. Install them from their sources (not pinned by the installer):
 

@@ -10,6 +10,8 @@ AGENTS_DIR="${HOME}/.agents"
 SKILLS_DIR="${AGENTS_DIR}/skills"
 STAMP="$(date +%Y%m%d-%H%M%S)-$$"
 CACHE="${HOME}/.cache/mg-stack"
+# seo holds the shared scripts; seo-sitemap loads its templates from seo-plan/assets.
+SEO_CORE="seo seo-page seo-technical seo-audit seo-schema seo-sitemap seo-plan"
 
 log() { printf '%s\n' "mg-stack: $*"; }
 
@@ -75,10 +77,13 @@ install_core() {
     for skill in "${REPO}"/skills/*/; do
         expose_skill "${skill%/}"
     done
-    if [[ ! -e "${AGENTS_DIR}/local.md" ]]; then
-        cp -- "${REPO}/local.example.md" "${AGENTS_DIR}/local.md"
-        log "created ${AGENTS_DIR}/local.md from the template: fill it in"
-    fi
+    local template
+    for template in local free-models; do
+        if [[ ! -e "${AGENTS_DIR}/${template}.md" && ! -L "${AGENTS_DIR}/${template}.md" ]]; then
+            cp -n -- "${REPO}/${template}.example.md" "${AGENTS_DIR}/${template}.md"
+            log "created ${AGENTS_DIR}/${template}.md from the template: fill it in"
+        fi
+    done
 }
 
 # Antigravity discovers global skills in ~/.gemini/config/skills (it ignores a skills.json there).
@@ -152,15 +157,29 @@ install_third_party() {
         skills/engineering/grill-with-docs skills/engineering/domain-modeling
     d="$(fetch_pinned cursor/plugins ecaecf2a4bcdf75d2e0ebfcd3a20dcdbcb2320a8)" || exit 1
     copy_skills "${d}" pstack/skills/correct pstack/skills/blast-radius
-    # claude-seo ships its own installer (Python runtime + Chromium) and writes to ~/.claude/skills;
-    # move only the skills this release ships into ~/.agents/skills so every harness sees them.
+    # claude-seo ships its own installer (Python runtime + Chromium) and writes ~29 skills to
+    # ~/.claude/skills. Keep only the core that landing pages need (`seo` holds the shared
+    # scripts) in ~/.agents/skills; park the rest of what this release ships in the backups.
     d="$(fetch_pinned AgriciDaniel/claude-seo v2.7.1)" || exit 1
-    CLAUDE_SEO_TAG=v2.7.1 bash "${d}/install.sh"
-    local shipped
+    local shipped name path
+    # An earlier install left non-core skills (and their harness links) active, and the upstream
+    # installer would write through those links: park them first.
     for shipped in "${d}"/skills/*/ "${d}"/extensions/*/skills/*/; do
-        local skill="${HOME}/.claude/skills/$(basename -- "${shipped}")"
+        name="$(basename -- "${shipped}")"
+        case " ${SEO_CORE} " in *" ${name} "*) continue ;; esac
+        for path in "${SKILLS_DIR}/${name}" "${HOME}/.claude/skills/${name}" "${HOME}/.codex/skills/${name}"; do
+            back_up "${path}"
+        done
+    done
+    CLAUDE_SEO_TAG=v2.7.1 bash "${d}/install.sh"
+    for shipped in "${d}"/skills/*/ "${d}"/extensions/*/skills/*/; do
+        name="$(basename -- "${shipped}")"
+        local skill="${HOME}/.claude/skills/${name}"
         [[ -d "${skill}" && ! -L "${skill}" ]] || continue
-        place_skill "${skill}" move
+        case " ${SEO_CORE} " in
+            *" ${name} "*) place_skill "${skill}" move ;;
+            *) back_up "${skill}" ;;
+        esac
     done
 }
 
