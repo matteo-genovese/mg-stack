@@ -73,6 +73,7 @@ Fetched at pinned versions by `./install.sh --third-party`. All credit to their 
 | `sol-loop`, `council`, `full-send`, `full-stop`, `file-pr`, `babysit-pr`, `leaving-pr-comments`, `takeover`, `modernize`, `catch-up` | [t3dotgg/tstack](https://github.com/t3dotgg/tstack) | `1a1d7b0` | MIT |
 | `grilling`, `grill-me`, `grill-with-docs`, `domain-modeling` | [mattpocock/skills](https://github.com/mattpocock/skills) | `9169c92` | MIT |
 | `correct`, `blast-radius` | [cursor/plugins (pstack)](https://github.com/cursor/plugins/tree/main/pstack) | `ecaecf2` | MIT |
+| `be-delusional` | [DannyMac180/skills](https://github.com/DannyMac180/skills) | `4f66c0a` | MIT |
 | `seo`, `seo-page`, `seo-technical`, `seo-audit`, `seo-schema`, `seo-sitemap`, `seo-plan` (the rest of the suite is parked in the backups) | [AgriciDaniel/claude-seo](https://github.com/AgriciDaniel/claude-seo) | `v2.7.1` | MIT |
 
 Also referenced by the `mg-*` skills. Install them from their sources (not pinned by the installer):

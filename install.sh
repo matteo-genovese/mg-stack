@@ -157,6 +157,8 @@ install_third_party() {
         skills/engineering/grill-with-docs skills/engineering/domain-modeling
     d="$(fetch_pinned cursor/plugins ecaecf2a4bcdf75d2e0ebfcd3a20dcdbcb2320a8)" || exit 1
     copy_skills "${d}" pstack/skills/correct pstack/skills/blast-radius
+    d="$(fetch_pinned DannyMac180/skills 4f66c0a2bc72346b892dad464bfa994413d683e3)" || exit 1
+    copy_skills "${d}" be-delusional
     # claude-seo ships its own installer (Python runtime + Chromium) and writes ~29 skills to
     # ~/.claude/skills. Keep only the core that landing pages need (`seo` holds the shared
     # scripts) in ~/.agents/skills; park the rest of what this release ships in the backups.
