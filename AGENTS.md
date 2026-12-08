@@ -19,7 +19,7 @@ Several can apply to one task. Skills live in `~/.agents/skills/`. Children don'
 
 - **Smallest complete change** inside the assigned scope, lean code (`karpathy-guidelines`, `ponytail`). Treat user-named examples as instances of a generic case; never hardcode keys, credentials, URLs or IDs that belong in config.
 - **Reuse first:** search the repo for an existing component, hook or helper before writing one; extend the shared one; one way to do each thing.
-- **One file, one responsibility:** target ≤ ~300 lines, ceiling 400. Cohesion beats line count: no artificial splits.
+- **One file, one responsibility:** target ≤ ~300 lines, ceiling 400. Cohesion beats line count: no artificial splits. A new function or class never goes into a file already over 400 lines: put it in its own module and wire it in (that is the smallest change, not scope creep).
 - **Strict types, errors never swallowed, no secrets** in code, logs or tests.
 - **Tests:** E2E through the real entry point, few and high-value. Unit tests only for pure logic (parsers, algorithms, state machines). Prove every change before calling it done.
 - **Scope creep is a failure, even when a reviewer asks for it.** Reviewers (Sol included) also invent contrived edge cases. Fix a finding only if it is a real bug in a behavior the spec or the user asked for; decline the rest in one line. Never add code, tests, options or abstractions just to satisfy a reviewer or raise a score. If the diff outgrows its size budget, stop and ask the user.

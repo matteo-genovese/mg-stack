@@ -100,8 +100,9 @@ def run_diff_mode(base: str | None) -> int:
                 text = handle.read()
             previous = previous_line_count(base, path)
             findings += check_catch_all_name(path, previous is None)
-            findings += check_size(path, text, previous)
-            findings += check_added_lines(path, added_lines_since(base, path))
+            added = added_lines_since(base, path)
+            findings += check_size(path, text, previous, added)
+            findings += check_added_lines(path, added)
     except GitError as error:
         print(f"mg-gate: {error}", file=sys.stderr)
         return 2
@@ -168,7 +169,7 @@ def run_hook_mode() -> int:
     with open(path, encoding="utf-8", errors="replace") as handle:
         text = handle.read()
     added, delta = hook_changes(tool_input, text)
-    findings = check_size(path, text, previous_size(path, payload, text, delta))
+    findings = check_size(path, text, previous_size(path, payload, text, delta), added)
     top = git("rev-parse", "--show-toplevel", cwd=os.path.dirname(path) or ".")
     rel = os.path.relpath(path, top.strip()) if top else os.path.basename(path)
     findings += check_added_lines(path, added, rel)

@@ -107,8 +107,17 @@ def check_catch_all_name(path: str, is_new: bool) -> list[Finding]:
     return []
 
 
-def check_size(path: str, text: str, previous_lines: int | None) -> list[Finding]:
-    """Fail when this change pushes a file past the hard limit; legacy monoliths only warn."""
+# A new top-level definition (unindented): a new concern, not a fix inside an existing one.
+TOP_LEVEL_DEFINITION = re.compile(
+    r"^(export\s+)?(default\s+)?(pub\s+)?(async\s+)?"
+    r"(def|class|function|func|fn|interface|struct|enum|type\s+\w+\s*=|(const|let)\s+\w+\s*=\s*(async\s*)?(\(|function))"
+)
+
+
+def check_size(path: str, text: str, previous_lines: int | None,
+               added: list[tuple[int, str]] = ()) -> list[Finding]:
+    """Fail when this change pushes a file past the hard limit or adds a new top-level
+    definition to a legacy monolith; other growth of a legacy monolith only warns."""
     head = "\n".join(text.splitlines()[:5])
     if ALLOW_LARGE_MARKER in head:
         return []
@@ -120,6 +129,11 @@ def check_size(path: str, text: str, previous_lines: int | None) -> list[Finding
                             f"{count} lines (> {HARD_LIMIT}); split by responsibility "
                             f"or add `{ALLOW_LARGE_MARKER}: <reason>` in the first 5 lines")]
         if previous_lines is not None and count > previous_lines:
+            definitions = [(line_no, line) for line_no, line in added if TOP_LEVEL_DEFINITION.match(line)]
+            if definitions:
+                return [Finding("FAIL", path, definitions[0][0], "file-size",
+                                f"new definition in a legacy monolith ({previous_lines}→{count} lines); "
+                                "put the new concern in its own module and wire it in")]
             return [Finding("WARN", path, None, "file-size",
                             f"legacy monolith grew {previous_lines}→{count} lines; extract the new concern")]
         return []
