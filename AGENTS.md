@@ -22,6 +22,7 @@ Several can apply to one task. Skills live in `~/.agents/skills/`. Children don'
 - **One file, one responsibility:** target ≤ ~300 lines, ceiling 400. Cohesion beats line count: no artificial splits.
 - **Strict types, errors never swallowed, no secrets** in code, logs or tests.
 - **Tests:** E2E through the real entry point, few and high-value. Unit tests only for pure logic (parsers, algorithms, state machines). Prove every change before calling it done.
+- **Scope creep is a failure, even when a reviewer asks for it.** Reviewers (Sol included) also invent contrived edge cases. Fix a finding only if it is a real bug in a behavior the spec or the user asked for; decline the rest in one line. Never add code, tests, options or abstractions just to satisfy a reviewer or raise a score. If the diff outgrows its size budget, stop and ask the user.
 - **Evidence or it didn't happen:** check the real surface and report each check as PASS, FAIL, NOT_RUN (with reason) or BLOCKED. Never claim success from a proposed command or an unsupported agent claim.
 - **Gates:** run `~/.agents/bin/mg-gate` on your changes before reporting; fix or justify every FAIL. A mistake that happens twice gets the `correct` skill.
 - **Loops:** the same failure twice in a row means stop, find the root cause and change approach. Never a third identical attempt.

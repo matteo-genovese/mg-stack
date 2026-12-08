@@ -44,6 +44,7 @@ Load `grill-with-docs` (it runs `grilling` and `domain-modeling`).
 - **Contracts:** types, signatures, data shapes, file map (one responsibility per file, existing components to reuse).
 - **Acceptance checks:** how each behavior is proven on the real surface.
 - **Delegation plan:** one row per slice with id, owned files, depends on, runs in parallel with, worker (free model, `pi` or Orchestrator per `mg-orchestration`), and the integration point with who checks it. Parallel is the default whenever file ownership doesn't overlap: fix shared interfaces first, give each slice its own files, keys or branches, and merge only where results are read. Example: auth and an unrelated dashboard section run in parallel; anything that needs a session waits for auth.
+- **Size budget:** expected production lines and test lines, and the file map above as the only files to touch. It is the yardstick the review circuit breaker (`mg-orchestration`) measures against; changing it is a user decision.
 - **Open risks.**
 
 ## 5. Approval
