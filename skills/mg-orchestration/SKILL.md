@@ -1,9 +1,9 @@
 ---
 name: mg-orchestration
-description: Coordinator playbook for the software factory. Which model does what, routing by task size and risk, roles, the build-review-ship flow (sol-loop, full stop/full send), the council for hard technical decisions, loop budgets, provider fallback and delegation rules. Load before delegating, choosing a model, planning who builds what, reviewing or shipping.
+description: Coordinator playbook for multi-model coding work. Which model does what, routing by task size and risk, roles, the build-review-ship flow (sol-loop, full stop/full send), the council for hard technical decisions, loop budgets, provider fallback and delegation rules. Load before delegating, choosing a model, planning who builds what, reviewing or shipping.
 ---
 
-# Factory orchestration
+# Orchestration
 
 **Cheap by default, frontier only when it matters.** The coordinator orchestrates and hands every direct, well-specified task to free OpenCode models (zero quota) or to the local model through `pi` (unlimited, slower). The Orchestrator is the scarce frontier implementer: keep its quota for big, important code. Sonnet is always the Orchestrator's fallback. Each cloud provider has its own quota bucket; spread work across buckets and accounts. Default cloud delegates to `medium` effort. Never use Astra. Opus runs at `medium`; `high` only as a council member or when the user asks.
 

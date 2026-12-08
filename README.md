@@ -1,13 +1,13 @@
 # mg-stack
 
-A software factory for coding agents. One short `AGENTS.md` that every agent reads, a handful of skills that load only when the task needs them, and a gate script that checks the rules instead of trusting agents to remember them.
+Instructions and checks for coding agents. One short `AGENTS.md` that every agent reads, a handful of skills that load only when the task needs them, and a gate script that checks the rules instead of trusting agents to remember them.
 
 Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets one coordinator drive agents from several providers in parallel. Every agent also reads the same rules on its own: Claude Code, Codex, OpenCode, Antigravity and Pi (a local model).
 
 ## What you need
 
 - **T3 Code** as the orchestration host. The coordinator playbook (`mg-orchestration`) uses its tools: `orchestrator_capabilities` to see which models and accounts are available, `delegate_task` to hand work to other providers, `watch_pull_request` to follow PRs. Without T3 Code the core rules and skills still apply, but cross-provider delegation has to be done by hand.
-- **Provider accounts** connected in T3 Code: Claude (coordinator, Sonnet fallback), Codex (GPT Sol as reviewer), Antigravity (Orchestrator as frontier implementer), OpenCode (free models as default workers). More accounts per provider mean more quota: the factory rotates through them when one runs out.
+- **Provider accounts** connected in T3 Code: Claude (coordinator, Sonnet fallback), Codex (GPT Sol as reviewer), Antigravity (Orchestrator as frontier implementer), OpenCode (free models as default workers). More accounts per provider mean more quota: the coordinator rotates through them when one runs out.
 - **Optional:** a local model through [Pi](https://pi.dev) for unlimited mechanical work and anything that must not leave your machine.
 - `git`, `jq`, `python3` and `bash` for the installer and `mg-gate`.
 
@@ -73,7 +73,7 @@ Fetched at pinned versions by `./install.sh --third-party`. All credit to their 
 | `correct`, `blast-radius` | [cursor/plugins (pstack)](https://github.com/cursor/plugins/tree/main/pstack) | `ecaecf2` | MIT |
 | `seo`, `seo-page`, `seo-technical`, `seo-audit`, `seo-schema`, `seo-sitemap`, `seo-plan` (the rest of the suite is parked in the backups) | [AgriciDaniel/claude-seo](https://github.com/AgriciDaniel/claude-seo) | `v2.7.1` | MIT |
 
-Also referenced by the factory skills. Install them from their sources (not pinned by the installer):
+Also referenced by the `mg-*` skills. Install them from their sources (not pinned by the installer):
 
 | Skills | Source | License |
 | --- | --- | --- |

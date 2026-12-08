@@ -1,9 +1,9 @@
 ---
 name: mg-quality
-description: The software factory's code quality bar (Definition of Done) and its automated gates. Strict types, error handling, clarity, reuse and consistency, dependencies, security, performance, mg-gate, linter/CI setup and the correct skill for recurring mistakes. Load before writing, reviewing or finishing any code change.
+description: The code quality bar (Definition of Done) and its automated gates. Strict types, error handling, clarity, reuse and consistency, dependencies, security, performance, mg-gate, linter/CI setup and the correct skill for recurring mistakes. Load before writing, reviewing or finishing any code change.
 ---
 
-# Factory quality
+# Code quality
 
 ## Definition of Done
 

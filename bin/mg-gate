@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mg-gate: check changed code against the software-factory quality rules.
+"""mg-gate: check changed code against the mg-stack quality rules.
 
 Usage:
   mg-gate [--base REF]   check working tree + commits since REF (default: origin/HEAD merge-base)

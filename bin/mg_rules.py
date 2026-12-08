@@ -1,4 +1,4 @@
-"""Factory quality rules: which files are source, size limits and forbidden patterns in added code."""
+"""mg-gate rules: which files are source, size limits and forbidden patterns in added code."""
 
 import re
 from dataclasses import dataclass

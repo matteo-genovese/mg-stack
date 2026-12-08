@@ -1,9 +1,9 @@
 ---
 name: mg-architecture
-description: How code is structured in the software factory. One responsibility per file and size limits, domain modules and layers for backends, feature slices and shared primitives for frontends, abstraction only at real boundaries, existing monoliths and refactors, blueprint before code. Load before writing, restructuring or reviewing code.
+description: How code is structured. One responsibility per file and size limits, domain modules and layers for backends, feature slices and shared primitives for frontends, abstraction only at real boundaries, existing monoliths and refactors, blueprint before code. Load before writing, restructuring or reviewing code.
 ---
 
-# Factory architecture
+# Architecture
 
 - **One file, one responsibility.** If describing a file needs "and also", split it. Files target ≤ 250-300 lines, hard ceiling 400 (exceptions: generated code, static data/schema tables, cohesive fixtures, marked `mg-gate: allow-large: <reason>`). Functions/components target ~40-60 lines; split past ~80-100 or when they mix concerns. **Cohesion beats line count:** never split code that belongs together just to hit a number.
 - **Backend: domain modules** (`modules/<domain>/` or `features/<domain>/`), never god-files like `server.ts`, `routes.ts`, `controllers.ts`. Layers in separate files:

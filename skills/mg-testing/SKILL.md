@@ -1,9 +1,9 @@
 ---
 name: mg-testing
-description: How the software factory tests and verifies work. E2E-first and lean tests (unit tests only for pure logic), proof before done, real then ephemeral then mock, fast CI, verification on the real surface, bug-fix reproduction, PASS/FAIL/NOT_RUN/BLOCKED reports. Load before writing tests, verifying a change or reporting results.
+description: How work is tested and verified. E2E-first and lean tests (unit tests only for pure logic), proof before done, real then ephemeral then mock, fast CI, verification on the real surface, bug-fix reproduction, PASS/FAIL/NOT_RUN/BLOCKED reports. Load before writing tests, verifying a change or reporting results.
 ---
 
-# Factory testing and verification
+# Testing and verification
 
 ## Tests: few, high-value
 
