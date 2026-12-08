@@ -17,6 +17,7 @@ Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets o
 - **Spec before code.** Every non-trivial task starts by checking whether the thing already exists, grilling the user until nothing is ambiguous, and writing a spec that is also the delegation plan: which slices run in parallel, who builds each one.
 - **Rules that are enforced, not just written.** `mg-gate` checks changed code for size limits, catch-all modules, swallowed errors, type escape hatches and secrets. A mistake that happens twice becomes a gate, a type or a lint rule, never more prose.
 - **Lean tests.** E2E through the real entry point, unit tests only for pure logic, proof before done, few permanent tests.
+- **Where it helps.** In our own small evals (same model with and without mg-stack), simple tasks come out the same either way. The difference shows on the tricky ones: mg-stack agents decline invented review findings instead of bloating the diff, and stop piling code into oversized files. The second only held once `mg-gate` enforced it; written in a skill alone, it was ignored.
 
 ## Layout
 
