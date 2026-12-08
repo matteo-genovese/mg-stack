@@ -1,0 +1,25 @@
+# mg-stack template: import boundaries for a Python project (import-linter).
+# Copy to the repo root, replace `app` and the module list, run:
+#   uvx --from import-linter lint-imports
+# New utils/helpers/common modules are already blocked by mg-gate (catch-all-module).
+# Layout assumed (mg-architecture): app/modules/<domain>/{transport,services,repositories}.py or packages.
+[importlinter]
+root_package = app
+
+[importlinter:contract:layers]
+name = Transport -> services -> repositories, inside every domain module
+type = layers
+containers =
+    app.modules.orders
+layers =
+    transport
+    services
+    repositories
+
+[importlinter:contract:transport-skips-services]
+name = Transport calls services, never repositories directly
+type = forbidden
+source_modules =
+    app.modules.orders.transport
+forbidden_modules =
+    app.modules.orders.repositories

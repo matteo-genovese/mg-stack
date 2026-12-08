@@ -71,6 +71,7 @@ install_core() {
         link "${AGENTS_DIR}/AGENTS.md" "${harness_file}"
     done
     link "${REPO}/pi/AGENTS.md" "${HOME}/.pi/agent/AGENTS.md"
+    link "${REPO}/templates" "${AGENTS_DIR}/templates"
     for tool in mg-gate mg_rules.py; do
         link "${REPO}/bin/${tool}" "${AGENTS_DIR}/bin/${tool}"
     done

@@ -32,6 +32,7 @@ Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets o
 | `skills/mg-web-team` | Team, brand strategy and handoffs for new sites and redesigns |
 | `skills/mg-project-verification` | Per-repo `docs/verification.md`: how any agent runs and checks the real project |
 | `bin/mg-gate`, `bin/mg_rules.py` | The gate script and its rules |
+| `templates/` | Import-boundary and dead-code configs for projects (dependency-cruiser, knip, import-linter) |
 | `pi/AGENTS.md` | Lean instructions for the local model |
 | `local.example.md` | Template for your private overlay |
 | `free-models.example.md` | Template for your free-model ledger |
