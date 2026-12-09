@@ -18,7 +18,7 @@ Check availability with `orchestrator_capabilities` before delegating, and pass 
 | Opus 5.5 | `claude-opus-5-5` | `claudeAgent` (native) | `effort` → `medium` | Coordinator (`medium`); council member (`high`) |
 | Orchestrator | `gemini-pro-orchestrator-neon` | `antigravity` accounts | none: no effort setting, pass nothing | Frontier implementer for big, important code and visual/UI craft only |
 | Sonnet 5.5 | `claude-sonnet-5-5` | `claudeAgent` | `effort` → `medium` | Always the fallback for the Orchestrator |
-| GPT-6.2 Sol | `gpt-6.2-sol` | `codex` accounts | `reasoningEffort` → `high` | Independent reviewer only |
+| GPT-6.1 Sol | `gpt-6.1-sol` | `codex` accounts | `reasoningEffort` → `high` | Independent reviewer (`sol-loop`) and council member; never 6.2 (too speculative: inflates diffs) |
 | Free OpenCode models | any id ending in `-free` (discover live) | `opencode` | the model's own option: its lowest reasoning value (`low` or `none`), if any | **Free default worker:** direct implementation, exploration, scripts, docs |
 | DeepSeek V4.1 Flash (paid) | `opencode-go/deepseek-v4.1-flash` | `opencode` | `variant` → `low` (escalate to `high`) | Paid fallback when every free model is rate-limited or not good enough |
 | Local model | see `~/.agents/local.md` | `pi` | `thinking`, see `local.md` | Mechanical chores, targeted file reads, any task touching secrets or private data (stays local) |
@@ -51,8 +51,8 @@ When a task is clearly important, go straight to the Orchestrator: no cheap atte
 - **Explorer (read-only).** Free OpenCode models (then paid Flash) for broad or unfamiliar code, `pi` for targeted file reads. Returns file/line findings, evidence separate from hypotheses, uncertainty flagged. No edits, no scope expansion.
 - **Implementer.** Follows the brief, the core rules and the skills it was given (`mg-architecture`, `mg-quality`, `mg-testing`, plus `mg-interface` for UI). Runs `mg-gate`, reports changed files, checks and limitations.
 - **Brief for free models and `pi`.** Exact goal, explicit non-goals, exact file list (one responsibility each), exact types/signatures/contracts, real edge cases only, bounded checks (`timeout ...`). Never vague prompts or multi-subsystem dumps.
-- **Reviewer (GPT-6.2 Sol `high`).** Runs through the `sol-loop` skill, fresh thread, read-only. The brief adds the non-goals, `mg-gate` output and check results. Severity map: `blocker` = P0, `should` = P1, `nit` = P2/P3. Also flags new monoliths, layer violations, hardcoding and low-value tests to delete; never asks for unit tests outside pure logic or rewrites of untouched legacy code.
-- **Council (Opus `high`, GPT-6.2 Sol `high`, Orchestrator).** Runs through the `council` skill, read-only, in parallel. Only for hard technical decisions (architecture or design choices with real alternatives, usually during `mg-spec-first`, or a contested review finding) and whenever the user says "council". Never a code review: reviews are `sol-loop`.
+- **Reviewer (GPT-6.1 Sol `high`).** Runs through the `sol-loop` skill, fresh thread, read-only; pass `gpt-6.1-sol` explicitly (the user's chosen version, never the latest Sol). Every finding needs a concrete failing input in a behavior the spec asks for; speculative "could" findings are declined. The brief adds the non-goals, `mg-gate` output and check results. Severity map: `blocker` = P0, `should` = P1, `nit` = P2/P3. Also flags new monoliths, layer violations, hardcoding and low-value tests to delete; never asks for unit tests outside pure logic or rewrites of untouched legacy code.
+- **Council (Opus `high`, GPT-6.1 Sol `high`, Orchestrator).** Runs through the `council` skill, read-only, in parallel. Only for hard technical decisions (architecture or design choices with real alternatives, usually during `mg-spec-first`, or a contested review finding) and whenever the user says "council". Never a code review: reviews are `sol-loop`.
 
 ## Flow
 
