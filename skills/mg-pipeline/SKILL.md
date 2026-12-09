@@ -49,8 +49,8 @@ Anything else → **Blocked**, PR left as draft.
 
 ### After merge
 
-Ask the project's Hermes to deploy where the deploy mode in `local.md` is manual, and in every case to verify production (health, running commit) and notify the user with the outcome and the PR link. Wait for its answer. A failed verification: ask Hermes to roll back, reopen the issue as **Blocked** with the evidence. A good one: make sure the issue is closed and `pipeline:working` removed.
+Ask the project's Hermes to deploy where the deploy mode in `local.md` is manual, and in every case to verify production (health, running commit) and notify the user with the outcome and the PR link; ask it to include the message id the messaging service returned, and treat a missing id as an undelivered notice (say so in the issue comment). Wait for its answer. A failed verification: ask Hermes to roll back, reopen the issue as **Blocked** with the evidence. A good one: make sure the issue is closed and `pipeline:working` removed.
 
 ### Blocked
 
-Remove `pipeline:working`, add `pipeline:blocked`, comment what is missing and what was tried (with check output), leave any PR as draft, and ask the project's Hermes to notify the user. Then stop: no retries outside the loop budgets.
+Remove `pipeline:working`, add `pipeline:blocked`, comment what is missing and what was tried (with check output), leave any PR as draft, and ask the project's Hermes to notify the user (same rule: the message id comes back, or the notice counts as undelivered). Then stop: no retries outside the loop budgets.
