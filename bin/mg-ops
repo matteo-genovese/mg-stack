@@ -5,14 +5,13 @@ import math
 import os
 import re
 import stat
-import socket
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 
 PREFIX = 'MG_OPS_SLACK_'
@@ -65,8 +64,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def call(method: str, values: dict[str, str], params: dict[str, str], post: bool = False, timeout: float = 30, deadline: float | None = None) -> dict:
     base = 'https://slack.com/api'
-    if os.environ.get('MG_OPS_SLACK_ALLOW_TEST_API') == '1':
-        base = os.environ.get('MG_OPS_SLACK_API_BASE', base).rstrip('/')
+    override = os.environ.get('MG_OPS_SLACK_API_BASE')
+    if override is not None:
+        parsed = urllib.parse.urlsplit(override)
+        if (os.environ.get('MG_OPS_SLACK_ALLOW_TEST_API') != '1'
+                or parsed.scheme not in ('http', 'https') or parsed.hostname not in ('localhost', '127.0.0.1', '::1')
+                or parsed.username is not None or not values[PREFIX + 'BOT_TOKEN'].startswith('xoxb-fixture-')):
+            raise Failure('invalid test API configuration')
+        base = override.rstrip('/')
     encoded = urllib.parse.urlencode(params).encode()
     url = base + '/' + method + ('' if post or not params else '?' + encoded.decode())
     headers = {'Authorization': 'Bearer ' + values[PREFIX + 'BOT_TOKEN']}
@@ -74,7 +79,7 @@ def call(method: str, values: dict[str, str], params: dict[str, str], post: bool
         headers['Content-Type'] = 'application/x-www-form-urlencoded'
     request = urllib.request.Request(url, data=encoded if post else None, headers=headers)
     try:
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=max(0.001, timeout)) as response:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()).open(request, timeout=max(0.001, timeout)) as response:
             if deadline is None:
                 result = json.load(response)
             else:
@@ -127,17 +132,21 @@ def positive(value: str) -> float:
 def main() -> int:
     parser = argparse.ArgumentParser(prog='mg-ops')
     ask = parser.add_subparsers(dest='command', required=True).add_parser('ask')
-    lari = ask.add_subparsers(dest='target', required=True).add_parser('lari')
+    lari = ask.add_subparsers(dest='target', required=True).add_parser('lari', description='On timeout or ambiguity, never automatically resend. Verify manually whether Lari already executed the request before any manual SSH fallback.')
+    lari.add_argument('--project')
     lari.add_argument('--timeout', type=positive, default=1200)
     lari.add_argument('--poll-interval', type=positive, default=5)
     lari.add_argument('--json', action='store_true')
     lari.add_argument('question', nargs='+')
     args = parser.parse_args()
     request_id = None
+    cfg = {}
     try:
         question = ' '.join(args.question).strip()
         if not question:
             raise Failure('question must not be empty')
+        if args.project is not None and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,39}', args.project):
+            raise Failure('invalid project label')
         cfg = config()
         get = lambda key: cfg[PREFIX + key]
         for attempt in range(3):
@@ -155,7 +164,10 @@ def main() -> int:
             raise Failure('auth.test: identity mismatch')
         request_id = uuid.uuid4().hex
         channel = get('CHANNEL_ID')
-        text = f"<@{get('LARI_USER_ID')}> [mg-ops ask-lari {request_id}] {question}\nfrom {socket.gethostname()}:{os.getcwd()}"
+        text = f"<@{get('LARI_USER_ID')}> [mg-ops ask-lari {request_id}] {question}"
+        if args.project is not None:
+            text += f"\nproject: {args.project}"
+        text += f"\nReply once in this thread with \"[mg-ops final {request_id}] <answer>\"."
         try:
             posted = call('chat.postMessage', cfg, {'channel': channel, 'text': text, 'unfurl_links': 'false', 'unfurl_media': 'false'}, post=True)
         except RateLimit as exc:
@@ -165,7 +177,7 @@ def main() -> int:
         if posted.get('channel') != channel:
             raise Failure('chat.postMessage: channel mismatch')
         root = posted.get('ts')
-        if not isinstance(root, str) or not root:
+        if not isinstance(root, str) or not re.fullmatch(r'[0-9]{9,12}\.[0-9]{6}', root):
             raise Failure('chat.postMessage: missing thread timestamp')
         deadline = time.monotonic() + args.timeout
         failures = 0
@@ -187,21 +199,21 @@ def main() -> int:
                         continue
                     failures = 0
                     for msg in page.get('messages', []):
-                        if (isinstance(msg, dict) and msg.get('ts') != root and msg.get('user') == get('LARI_USER_ID')
-                                and msg.get('bot_id') == get('LARI_BOT_ID') and msg.get('type') == 'message'
-                                and isinstance(msg.get('text'), str) and msg['text'].strip()):
-                            try:
-                                stamp = Decimal(msg['ts'])
-                                if stamp.is_finite():
-                                    replies.append((stamp, msg))
-                            except (KeyError, InvalidOperation, TypeError):
-                                raise Failure('conversations.replies: invalid timestamp') from None
+                        if (not isinstance(msg, dict) or msg.get('user') != get('LARI_USER_ID')
+                                or msg.get('bot_id') != get('LARI_BOT_ID') or msg.get('type') != 'message'
+                                or msg.get('thread_ts') != root or not isinstance(msg.get('ts'), str)
+                                or msg['ts'] == root or not re.fullmatch(r'[0-9]{9,12}\.[0-9]{6}', msg['ts'])
+                                or not isinstance(msg.get('text'), str)):
+                            continue
+                        match = re.fullmatch(r'\s*\[mg-ops final ([0-9a-f]{32})\]\s*(.+?)\s*', msg['text'], re.DOTALL)
+                        if match and match.group(1) == request_id and match.group(2).strip():
+                            replies.append((Decimal(msg['ts']), msg['ts'], match.group(2).strip()))
                     if time.monotonic() > deadline:
                         break
                     if replies:
-                        reply = min(replies, key=lambda item: item[0])[1]
-                        reply_text = reply['text'].replace(get('BOT_TOKEN'), '[REDACTED]')
-                        result = {'status': 'ok', 'request_id': request_id, 'channel_id': channel, 'thread_ts': root, 'reply_ts': reply['ts'], 'reply': reply_text}
+                        _, reply_ts, answer = min(replies, key=lambda item: item[0])
+                        reply_text = answer.replace(get('BOT_TOKEN'), '[REDACTED]')
+                        result = {'status': 'ok', 'request_id': request_id, 'channel_id': channel, 'thread_ts': root, 'reply_ts': reply_ts, 'reply': reply_text}
                         print(json.dumps(result) if args.json else reply_text, flush=True)
                         return 0
                     cursor = page.get('response_metadata', {}).get('next_cursor', '')
@@ -218,10 +230,14 @@ def main() -> int:
             print(f'mg-ops ask lari: timeout after {args.timeout:g}s (request_id={request_id}, channel={channel}, thread_ts={root})', file=sys.stderr, flush=True)
         return 2
     except Failure as exc:
+        error = str(exc)
+        token = cfg.get(PREFIX + 'BOT_TOKEN')
+        if token:
+            error = error.replace(token, '[REDACTED]')
         if args.json and request_id:
-            print(json.dumps({'status': 'error', 'request_id': request_id, 'error': str(exc)}), flush=True)
+            print(json.dumps({'status': 'error', 'request_id': request_id, 'error': error}), flush=True)
         else:
-            print(f'mg-ops ask lari: {exc}', file=sys.stderr, flush=True)
+            print(f'mg-ops ask lari: {error}', file=sys.stderr, flush=True)
         return 1
 
 if __name__ == '__main__':

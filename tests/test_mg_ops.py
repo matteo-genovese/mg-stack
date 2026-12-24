@@ -1,5 +1,7 @@
 import json
 import os
+import re
+import socket
 from pathlib import Path
 import subprocess
 import tempfile
@@ -29,14 +31,14 @@ class FakeSlack(BaseHTTPRequestHandler):
         with self.server.lock:
             self.server.posts.append(params)
             self.server.post_content_types.append(self.headers.get('Content-Type'))
-            ts = str(len(self.server.posts)) + '.000'
+            ts = str(100000000 + len(self.server.posts)) + '.000000'
         if self.server.mode == 'post_rate':
             self.reply({}, 429, {'Retry-After': '0'})
             return
         if self.server.mode == 'post_fail':
             self.reply({}, 500)
         else:
-            self.reply({'ok': True, 'ts': ts, 'channel': params['channel'][0]})
+            self.reply({'ok': True, 'ts': FIX['token'] if self.server.mode == 'bad_ts' else ts, 'channel': params['channel'][0]})
 
     def do_GET(self):
         path = urlparse(self.path)
@@ -54,7 +56,7 @@ class FakeSlack(BaseHTTPRequestHandler):
             self.server.poll_channels.append(params.get('channel'))
             self.server.polls += 1
             poll = self.server.polls
-            post = self.server.posts[int(params['ts'][0].split('.')[0]) - 1]
+            post = self.server.posts[int(params['ts'][0].split('.')[0]) - 100000001]
         if self.server.mode == 'first_page_reply' and 'cursor' in params:
             self.reply({}, 429, {'Retry-After': '1'})
             return
@@ -69,11 +71,18 @@ class FakeSlack(BaseHTTPRequestHandler):
             answer = 'answer A' if 'question A' in text else 'answer B' if 'question B' in text else 'answer'
             if self.server.mode == 'token_echo':
                 answer = f"{FIX['token']} and {FIX['token']}"
+            rid = re.search(r'\[mg-ops ask-lari ([0-9a-f]{32})\]', text).group(1)
+            root = params['ts'][0]
+            def message(n, user, bot, body):
+                return {'ts': f'{100000100 + n}.000000', 'thread_ts': root, 'type': 'message', 'user': user, 'bot_id': bot, 'text': body}
+            marker = f'[mg-ops final {rid}] '
             messages = [
-                {'ts': '10', 'type': 'message', 'user': FIX['sender'], 'bot_id': FIX['sender_bot'], 'text': 'echo'},
-                {'ts': '11', 'type': 'message', 'user': FIX['lari'], 'bot_id': 'B0OTHER', 'text': 'wrong bot'},
-                {'ts': '12', 'type': 'message', 'user': 'U0OTHER', 'bot_id': FIX['lari_bot'], 'text': 'wrong user'},
-                {'ts': '13', 'type': 'message', 'user': FIX['lari'], 'bot_id': FIX['lari_bot'], 'text': answer},
+                message(0, FIX['lari'], FIX['lari_bot'], 'progress'),
+                message(1, FIX['lari'], FIX['lari_bot'], f'[mg-ops interim {rid}] wait'),
+                message(2, FIX['lari'], FIX['lari_bot'], '[mg-ops final ' + '0' * 32 + '] wrong id'),
+                message(3, FIX['lari'], 'B0OTHER', marker + 'wrong bot'),
+                message(4, 'U0OTHER', FIX['lari_bot'], marker + 'wrong user'),
+                message(5, FIX['lari'], FIX['lari_bot'], marker + answer),
             ]
         if self.server.mode == 'first_page_reply':
             self.reply({'ok': True, 'messages': messages, 'response_metadata': {'next_cursor': 'next'}})
@@ -98,7 +107,7 @@ class OpsTests(unittest.TestCase):
         self.config = Path(self.temp.name) / 'config'
         self.config.write_text('\n'.join(f'MG_OPS_SLACK_{key}={FIX[value]}' for key, value in [('BOT_TOKEN','token'), ('SENDER_USER_ID','sender'), ('CHANNEL_ID','channel'), ('WORKSPACE_ID','team'), ('LARI_USER_ID','lari'), ('LARI_BOT_ID','lari_bot')]))
         self.config.chmod(0o600)
-        self.env = dict(os.environ, MG_OPS_CONFIG=str(self.config), MG_OPS_SLACK_ALLOW_TEST_API='1', NO_PROXY='127.0.0.1,localhost', no_proxy='127.0.0.1,localhost', MG_OPS_SLACK_API_BASE=f'http://127.0.0.1:{self.server.server_port}')
+        self.env = dict(os.environ, MG_OPS_CONFIG=str(self.config), MG_OPS_SLACK_ALLOW_TEST_API='1', HTTP_PROXY='http://127.0.0.1:1', http_proxy='http://127.0.0.1:1', NO_PROXY='', no_proxy='', MG_OPS_SLACK_API_BASE=f'http://127.0.0.1:{self.server.server_port}')
 
     def tearDown(self):
         self.assertTrue(all(channel == [FIX['channel']] for channel in self.server.poll_channels))
@@ -123,8 +132,33 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(post['channel'], [FIX['channel']])
         self.assertIn('<@' + FIX['lari'] + '>', post['text'][0])
         self.assertIn(data['request_id'], post['text'][0])
+        self.assertNotIn(socket.gethostname(), post['text'][0])
+        self.assertNotIn(os.getcwd(), post['text'][0])
+        self.assertNotIn('project:', post['text'][0])
         self.assertNotEqual(self.run_ops('--channel', 'other', 'question').returncode, 0)
         self.assertEqual(len(self.server.posts), 1)
+
+    def test_project_and_help(self):
+        result = self.run_ops('--project', 'sample-1', 'question')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('project: sample-1', self.server.posts[0]['text'][0])
+        for label in ('', '../path', 'two words'):
+            self.assertEqual(self.run_ops('--project', label, 'question').returncode, 1)
+        help_result = self.run_ops('--help')
+        self.assertIn('never automatically resend', help_result.stdout)
+        self.assertIn('manual SSH fallback', help_result.stdout)
+
+    def test_test_api_restrictions_and_bad_timestamp(self):
+        self.env['MG_OPS_SLACK_API_BASE'] = 'http://example.invalid'
+        self.assertEqual(self.run_ops('question').returncode, 1)
+        self.assertEqual(self.server.calls, 0)
+        self.env['MG_OPS_SLACK_API_BASE'] = f'http://127.0.0.1:{self.server.server_port}'
+        self.config.write_text(self.config.read_text().replace(FIX['token'], 'xoxb-notfixture'))
+        self.assertEqual(self.run_ops('question').returncode, 1)
+        self.assertEqual(self.server.calls, 0)
+        self.config.write_text(self.config.read_text().replace('xoxb-notfixture', FIX['token']))
+        self.server.mode = 'bad_ts'
+        self.assertEqual(self.run_ops('--json', 'question').returncode, 1)
 
     def test_pagination(self):
         self.server.mode = 'pagination'

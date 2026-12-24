@@ -95,3 +95,5 @@ Also referenced by the `mg-*` skills. Install them from their sources (not pinne
 ## License
 
 [MIT](LICENSE)
+
+When `mg-ops ask lari` times out or the outcome is ambiguous, never automatically resend the request. Verify manually whether Lari already executed it before any manual SSH fallback.
