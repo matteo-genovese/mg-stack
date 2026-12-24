@@ -45,6 +45,9 @@ class FakeSlack(BaseHTTPRequestHandler):
         with self.server.lock:
             self.server.calls += 1
         if path.path.endswith('auth.test'):
+            if self.server.mode == 'redirect':
+                self.reply({}, 302, {'Location': f'http://127.0.0.1:{self.server.server_port}/redirected'})
+                return
             if self.server.mode in ('auth_rate', 'auth_rate_once') and (self.server.mode == 'auth_rate' or self.server.calls == 1):
                 self.reply({}, 429, {'Retry-After': '0'})
                 return
@@ -82,7 +85,12 @@ class FakeSlack(BaseHTTPRequestHandler):
                 message(2, FIX['lari'], FIX['lari_bot'], '[mg-ops final ' + '0' * 32 + '] wrong id'),
                 message(3, FIX['lari'], 'B0OTHER', marker + 'wrong bot'),
                 message(4, 'U0OTHER', FIX['lari_bot'], marker + 'wrong user'),
-                message(5, FIX['lari'], FIX['lari_bot'], marker + answer),
+                dict(message(5, FIX['lari'], FIX['lari_bot'], marker + 'wrong thread'), thread_ts='100000999.000000'),
+                dict(message(6, FIX['lari'], FIX['lari_bot'], marker + 'bad timestamp'), ts='invalid'),
+                message(7, FIX['lari'], FIX['lari_bot'], marker[:-1] + 'no space'),
+                message(8, FIX['lari'], FIX['lari_bot'], ' ' + marker + 'leading space'),
+                message(9, FIX['lari'], FIX['lari_bot'], 'prefix ' + marker + 'anchored'),
+                message(10, FIX['lari'], FIX['lari_bot'], marker + answer),
             ]
         if self.server.mode == 'first_page_reply':
             self.reply({'ok': True, 'messages': messages, 'response_metadata': {'next_cursor': 'next'}})
@@ -131,7 +139,7 @@ class OpsTests(unittest.TestCase):
         post = self.server.posts[0]
         self.assertEqual(post['channel'], [FIX['channel']])
         self.assertIn('<@' + FIX['lari'] + '>', post['text'][0])
-        self.assertIn(data['request_id'], post['text'][0])
+        self.assertEqual(post['text'][0], f"<@{FIX['lari']}> [mg-ops ask-lari {data['request_id']}] question")
         self.assertNotIn(socket.gethostname(), post['text'][0])
         self.assertNotIn(os.getcwd(), post['text'][0])
         self.assertNotIn('project:', post['text'][0])
@@ -141,7 +149,7 @@ class OpsTests(unittest.TestCase):
     def test_project_and_help(self):
         result = self.run_ops('--project', 'sample-1', 'question')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('project: sample-1', self.server.posts[0]['text'][0])
+        self.assertRegex(self.server.posts[0]['text'][0], r'^<@[^>]+> \[mg-ops ask-lari [0-9a-f]{32}\] question\nproject: sample-1$')
         for label in ('', '../path', 'two words'):
             self.assertEqual(self.run_ops('--project', label, 'question').returncode, 1)
         help_result = self.run_ops('--help')
@@ -158,7 +166,10 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(self.server.calls, 0)
         self.config.write_text(self.config.read_text().replace('xoxb-notfixture', FIX['token']))
         self.server.mode = 'bad_ts'
-        self.assertEqual(self.run_ops('--json', 'question').returncode, 1)
+        result = self.run_ops('--json', 'question')
+        data = json.loads(result.stdout)
+        self.assertEqual((result.returncode, data['status'], data['outcome']), (3, 'unknown', 'unknown'))
+        self.assertNotIn(FIX['token'], result.stdout + result.stderr)
 
     def test_pagination(self):
         self.server.mode = 'pagination'
@@ -203,8 +214,23 @@ class OpsTests(unittest.TestCase):
         result = self.run_ops('--json', '--timeout', '0.2', '--poll-interval', '0.03', 'question')
         self.assertEqual(result.returncode, 2)
         self.assertEqual(json.loads(result.stdout)['status'], 'timeout')
+        self.assertEqual(json.loads(result.stdout)['outcome'], 'unknown')
         self.assertGreaterEqual(time.monotonic() - start, 0.2)
         self.assertEqual(len(self.server.posts), 1)
+        result = self.run_ops('--timeout', '0.1', '--poll-interval', '0.03', 'question')
+        self.assertIn('outcome unknown', result.stderr)
+        self.assertIn('Verify before retry or manual SSH fallback', result.stderr)
+        self.assertEqual(len(self.server.posts), 2)
+
+    def test_redirect_and_invalid_arguments(self):
+        self.server.mode = 'redirect'
+        result = self.run_ops('question')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.server.calls, 1)
+        self.assertEqual(len(self.server.posts), 0)
+        result = self.run_ops('question', '--' + FIX['token'])
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stderr, 'mg-ops: invalid arguments\n')
 
     def test_rate_limit(self):
         self.server.mode = 'rate'
@@ -216,7 +242,7 @@ class OpsTests(unittest.TestCase):
 
     def test_post_failure(self):
         self.server.mode = 'post_fail'
-        self.assertEqual(self.run_ops('question').returncode, 1)
+        self.assertEqual(self.run_ops('question').returncode, 3)
         self.assertEqual(len(self.server.posts), 1)
 
     def test_post_rate_limit_is_bounded(self):

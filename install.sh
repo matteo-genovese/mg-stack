@@ -72,7 +72,7 @@ install_core() {
     done
     link "${REPO}/pi/AGENTS.md" "${HOME}/.pi/agent/AGENTS.md"
     link "${REPO}/templates" "${AGENTS_DIR}/templates"
-    for tool in mg-gate mg_rules.py; do
+    for tool in mg-gate mg_rules.py mg-ops; do
         link "${REPO}/bin/${tool}" "${AGENTS_DIR}/bin/${tool}"
     done
     for skill in "${REPO}"/skills/*/; do

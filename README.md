@@ -34,7 +34,7 @@ Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets o
 | `skills/mg-pipeline` | Issue-driven pipeline: an ops agent drafts issues, T3 builds, auto-merge gate, deploy handoff |
 | `skills/mg-project-verification` | Per-repo `docs/verification.md`: how any agent runs and checks the real project |
 | `bin/mg-gate`, `bin/mg_rules.py` | The gate script and its rules |
-| `bin/mg-ops` | Slack ask-lari helper for T3 |
+| `bin/mg-ops` | Slack ask-lari helper for T3, installed at `~/.agents/bin/mg-ops` |
 | `tests/` | Offline helper tests: `python3 tests/test_mg_ops.py` |
 | `templates/` | Import-boundary and dead-code configs for projects (dependency-cruiser, knip, import-linter) |
 | `pi/AGENTS.md` | Lean instructions for the local model |
@@ -96,4 +96,4 @@ Also referenced by the `mg-*` skills. Install them from their sources (not pinne
 
 [MIT](LICENSE)
 
-When `mg-ops ask lari` times out or the outcome is ambiguous, never automatically resend the request. Verify manually whether Lari already executed it before any manual SSH fallback.
+When `mg-ops ask lari` times out (exit 2) or reports `unknown` (exit 3: the post may have reached Slack), never automatically resend the request. Verify manually, by `request_id` and `channel_id`, whether Lari already executed it before any manual SSH fallback.

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import http.client
 import json
 import math
 import os
@@ -17,10 +18,18 @@ from pathlib import Path
 PREFIX = 'MG_OPS_SLACK_'
 KEYS = ('BOT_TOKEN', 'SENDER_USER_ID', 'CHANNEL_ID', 'WORKSPACE_ID', 'LARI_USER_ID', 'LARI_BOT_ID')
 
+class SafeParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        self.exit(2, 'mg-ops: invalid arguments\n')
+
+
 class Failure(Exception):
     pass
 
 class Transient(Exception):
+    pass
+
+class Unknown(Exception):
     pass
 
 class RateLimit(Exception):
@@ -106,15 +115,17 @@ def call(method: str, values: dict[str, str], params: dict[str, str], post: bool
         if exc.code >= 500:
             raise Transient(f'{method}: HTTP {exc.code}') from None
         raise Failure(f'{method}: HTTP {exc.code}') from None
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
         raise Transient(f'{method}: network error') from None
     except (ValueError, UnicodeError):
-        raise Failure(f'{method}: invalid response') from None
-    if not isinstance(result, dict):
-        raise Failure(f'{method}: invalid response')
+        raise Transient(f'{method}: invalid response') from None
+    if not isinstance(result, dict) or not isinstance(result.get('ok'), bool):
+        raise Transient(f'{method}: invalid response')
     if result.get('ok') is not True:
-        code = result.get('error', 'unknown_error')
-        code = code if isinstance(code, str) and code.replace('_', '').isalnum() and len(code) < 80 else 'unknown_error'
+        raw_code = result.get('error')
+        code = raw_code if isinstance(raw_code, str) and raw_code.replace('_', '').isalnum() and len(raw_code) < 80 else 'unknown_error'
+        if code in ('unknown_error', 'internal_error', 'fatal_error', 'service_unavailable', 'request_timeout'):
+            raise Transient(f'{method}: {code}')
         raise Failure(f'{method}: {code}')
     return result
 
@@ -130,7 +141,7 @@ def positive(value: str) -> float:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog='mg-ops')
+    parser = SafeParser(prog='mg-ops')
     ask = parser.add_subparsers(dest='command', required=True).add_parser('ask')
     lari = ask.add_subparsers(dest='target', required=True).add_parser('lari', description='On timeout or ambiguity, never automatically resend. Verify manually whether Lari already executed the request before any manual SSH fallback.')
     lari.add_argument('--project')
@@ -141,6 +152,7 @@ def main() -> int:
     args = parser.parse_args()
     request_id = None
     cfg = {}
+    sent = {}
     try:
         question = ' '.join(args.question).strip()
         if not question:
@@ -167,18 +179,19 @@ def main() -> int:
         text = f"<@{get('LARI_USER_ID')}> [mg-ops ask-lari {request_id}] {question}"
         if args.project is not None:
             text += f"\nproject: {args.project}"
-        text += f"\nReply once in this thread with \"[mg-ops final {request_id}] <answer>\"."
         try:
             posted = call('chat.postMessage', cfg, {'channel': channel, 'text': text, 'unfurl_links': 'false', 'unfurl_media': 'false'}, post=True)
         except RateLimit as exc:
             raise Failure(f'chat.postMessage: rate limit exceeded; Retry-After: {exc.delay:g} seconds') from None
         except Transient as exc:
-            raise Failure(str(exc)) from None
-        if posted.get('channel') != channel:
-            raise Failure('chat.postMessage: channel mismatch')
+            # Slack may have posted it: report unknown, never resend.
+            sent['channel_id'] = channel
+            raise Unknown(str(exc)) from None
+        sent['channel_id'] = channel
         root = posted.get('ts')
-        if not isinstance(root, str) or not re.fullmatch(r'[0-9]{9,12}\.[0-9]{6}', root):
-            raise Failure('chat.postMessage: missing thread timestamp')
+        if posted.get('channel') != channel or not isinstance(root, str) or not re.fullmatch(r'[0-9]{9,12}\.[0-9]{6}', root):
+            raise Unknown('chat.postMessage: unexpected channel or thread timestamp')
+        sent['thread_ts'] = root
         deadline = time.monotonic() + args.timeout
         failures = 0
         while time.monotonic() < deadline:
@@ -197,15 +210,24 @@ def main() -> int:
                     except RateLimit as exc:
                         time.sleep(min(exc.delay, max(0, deadline - time.monotonic())))
                         continue
+                    messages = page.get('messages')
+                    meta = page.get('response_metadata')
+                    if not isinstance(messages, list) or (meta is not None and not isinstance(meta, dict)):
+                        raise Transient('conversations.replies: invalid response')
+                    next_cursor = '' if meta is None else meta.get('next_cursor', '')
+                    if next_cursor is None:
+                        next_cursor = ''
+                    if not isinstance(next_cursor, str):
+                        raise Transient('conversations.replies: invalid response')
                     failures = 0
-                    for msg in page.get('messages', []):
+                    for msg in messages:
                         if (not isinstance(msg, dict) or msg.get('user') != get('LARI_USER_ID')
                                 or msg.get('bot_id') != get('LARI_BOT_ID') or msg.get('type') != 'message'
                                 or msg.get('thread_ts') != root or not isinstance(msg.get('ts'), str)
                                 or msg['ts'] == root or not re.fullmatch(r'[0-9]{9,12}\.[0-9]{6}', msg['ts'])
                                 or not isinstance(msg.get('text'), str)):
                             continue
-                        match = re.fullmatch(r'\s*\[mg-ops final ([0-9a-f]{32})\]\s*(.+?)\s*', msg['text'], re.DOTALL)
+                        match = re.fullmatch(r'\[mg-ops final ([0-9a-f]{32})\] (.+)', msg['text'], re.DOTALL)
                         if match and match.group(1) == request_id and match.group(2).strip():
                             replies.append((Decimal(msg['ts']), msg['ts'], match.group(2).strip()))
                     if time.monotonic() > deadline:
@@ -216,7 +238,7 @@ def main() -> int:
                         result = {'status': 'ok', 'request_id': request_id, 'channel_id': channel, 'thread_ts': root, 'reply_ts': reply_ts, 'reply': reply_text}
                         print(json.dumps(result) if args.json else reply_text, flush=True)
                         return 0
-                    cursor = page.get('response_metadata', {}).get('next_cursor', '')
+                    cursor = next_cursor
                     if not cursor:
                         break
             except Transient as exc:
@@ -225,20 +247,25 @@ def main() -> int:
                     raise Failure(str(exc)) from None
             time.sleep(min(args.poll_interval, max(0, deadline - time.monotonic())))
         if args.json:
-            print(json.dumps({'status': 'timeout', 'request_id': request_id, 'channel_id': channel, 'thread_ts': root, 'timeout_seconds': args.timeout}), flush=True)
+            print(json.dumps({'status': 'timeout', 'outcome': 'unknown', 'request_id': request_id, 'channel_id': channel, 'thread_ts': root, 'timeout_seconds': args.timeout}), flush=True)
         else:
-            print(f'mg-ops ask lari: timeout after {args.timeout:g}s (request_id={request_id}, channel={channel}, thread_ts={root})', file=sys.stderr, flush=True)
+            print(f'mg-ops ask lari: timeout after {args.timeout:g}s (request_id={request_id}, channel={channel}, thread_ts={root}); outcome unknown. Verify before retry or manual SSH fallback.', file=sys.stderr, flush=True)
         return 2
-    except Failure as exc:
+    except (Failure, Unknown) as exc:
         error = str(exc)
         token = cfg.get(PREFIX + 'BOT_TOKEN')
         if token:
             error = error.replace(token, '[REDACTED]')
+        status = 'unknown' if isinstance(exc, Unknown) else 'error'
         if args.json and request_id:
-            print(json.dumps({'status': 'error', 'request_id': request_id, 'error': error}), flush=True)
+            payload = {'status': status, 'request_id': request_id, **sent, 'error': error}
+            if sent:
+                payload['outcome'] = 'unknown'
+            print(json.dumps(payload), flush=True)
         else:
-            print(f'mg-ops ask lari: {error}', file=sys.stderr, flush=True)
-        return 1
+            where = ''.join(f', {key}={value}' for key, value in sent.items())
+            print(f'mg-ops ask lari: {status}: {error}' + (f' (request_id={request_id}{where}; outcome unknown; verify before any resend or manual SSH fallback)' if sent else ''), file=sys.stderr, flush=True)
+        return 3 if status == 'unknown' else 1
 
 if __name__ == '__main__':
     sys.exit(main())
