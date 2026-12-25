@@ -1,4 +1,4 @@
-"""Preflight: delivery-outcome tests for the real `bin/mg-ops ask lari` wrapper (run as a subprocess).
+"""Preflight: delivery-outcome tests for the real `bin/mg-ops ask` wrapper (run as a subprocess).
 
 Usage: python3 -I tests/test_mg_ops_delivery.py (MG_OPS_BIN overrides the helper path).
 A fake `ssh` on PATH records any invocation, so "no SSH fallback" is checked, not assumed.
@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 BIN = os.environ.get("MG_OPS_BIN") or str(Path(__file__).resolve().parents[1] / "bin/mg-ops")
 TEAM, CHANNEL, SENDER, SENDER_BOT = "T0TESTTEAM", "C0TESTLAB", "U0TESTSENDER", "B0TESTSENDER"
 LARI, LARI_BOT, TOKEN = "U0TESTLARI", "B0TESTLARI", "xoxb-fixture-token"
+IDENTITIES = {"lari": (LARI, LARI_BOT, CHANNEL), "nic": ("U0TESTNIC", "B0TESTNIC", "C0TESTNIC"), "ava": ("U0TESTAVA", "B0TESTAVA", "C0TESTAVA")}
 ROOT_TS = "100000001.000000"
 
 
@@ -74,7 +75,8 @@ class Slack(BaseHTTPRequestHandler):
             body = {"ok": False} if mode == "post_missing_error" else {"ok": False, "error": mode.removeprefix("post_")}
             self.send_json(body)
             return
-        srv.request_id = re.search(r"\[mg-ops ask-lari ([0-9a-f]{32})\]", params["text"][0]).group(1)
+        found = re.search(r"\[mg-ops ask-(\w+) ([0-9a-f]{32})\]", params["text"][0])
+        srv.request_id = found.group(2)
         self.send_json({"ok": True, "ts": ROOT_TS, "channel": params["channel"][0]})
 
     def do_GET(self):
@@ -135,7 +137,9 @@ class Case(unittest.TestCase):
         cfg.write_text("\n".join([
             f"MG_OPS_SLACK_BOT_TOKEN={TOKEN}", f"MG_OPS_SLACK_SENDER_USER_ID={SENDER}",
             f"MG_OPS_SLACK_CHANNEL_ID={CHANNEL}", f"MG_OPS_SLACK_WORKSPACE_ID={TEAM}",
-            f"MG_OPS_SLACK_LARI_USER_ID={LARI}", f"MG_OPS_SLACK_LARI_BOT_ID={LARI_BOT}"]) + "\n")
+            f"MG_OPS_SLACK_LARI_USER_ID={LARI}", f"MG_OPS_SLACK_LARI_BOT_ID={LARI_BOT}"]
+            + [f"MG_OPS_SLACK_{name.upper()}_{key}={value}" for name in ("nic", "ava")
+               for key, value in zip(("USER_ID", "BOT_ID", "CHANNEL_ID", "PROJECTS"), (*IDENTITIES[name], "proj"))]) + "\n")
         cfg.chmod(0o600)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Slack)
         self.server.lock, self.server.log, self.server.mode, self.server.request_id = threading.Lock(), [], "", None
@@ -149,9 +153,9 @@ class Case(unittest.TestCase):
         self.server.server_close()
         self.tmp.cleanup()
 
-    def run_helper(self, mode, timeout="2"):
+    def run_helper(self, mode, timeout="2", target="lari"):
         self.server.mode = mode
-        proc = subprocess.run([sys.executable, "-I", BIN, "ask", "lari", "--json", "--timeout", timeout,
+        proc = subprocess.run([sys.executable, "-I", BIN, "ask", target, "--json", "--project", "proj", "--timeout", timeout,
                                "--poll-interval", "0.2", "do", "the", "thing"],
                               env=self.env, capture_output=True, text=True, timeout=30)
         lines = [line for line in proc.stdout.splitlines() if line.strip()]
@@ -166,20 +170,23 @@ class Case(unittest.TestCase):
     def polls(self):
         return [entry for entry in self.server.log if entry[0] == "GET" and entry[1].endswith("conversations.replies")]
 
-    def assert_unknown(self, mode):
-        proc, out = self.run_helper(mode)
+    def assert_unknown(self, mode, target="lari"):
+        proc, out = self.run_helper(mode, target=target)
         self.assertEqual(len(self.posts()), 1, "exactly one POST, no automatic retry")
         self.assertEqual(self.polls(), [], "no polling without a known thread root")
-        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(proc.returncode, 3)
         self.assertEqual(out.get("status"), "unknown", out)
         self.assertEqual(out.get("outcome"), "unknown", out)
         self.assertRegex(out.get("request_id", ""), r"^[0-9a-f]{32}$")
-        self.assertEqual(out.get("channel_id"), CHANNEL)
-        posted_id = re.search(r"\[mg-ops ask-lari ([0-9a-f]{32})\]", self.posts()[0][2]["text"][0]).group(1)
+        self.assertEqual(out.get("channel_id"), IDENTITIES[target][2])
+        posted_id = re.search(rf"\[mg-ops ask-{target} ([0-9a-f]{{32}})\]", self.posts()[0][2]["text"][0]).group(1)
         self.assertEqual(out["request_id"], posted_id, "reported request_id is the one that was sent")
 
     def test_ack_dropped_is_unknown(self):
-        self.assert_unknown("ack_drop")
+        for target in IDENTITIES:
+            with self.subTest(target=target):
+                self.server.log.clear()
+                self.assert_unknown("ack_drop", target)
 
     def test_ack_partial_body_is_unknown(self):
         self.assert_unknown("ack_partial")
@@ -204,11 +211,14 @@ class Case(unittest.TestCase):
                 self.assertRegex(out.get("request_id", ""), r"^[0-9a-f]{32}$")
 
     def test_timeout_after_ack(self):
-        proc, out = self.run_helper("timeout", timeout="1")
-        self.assertEqual(proc.returncode, 2)
-        self.assertEqual(len(self.posts()), 1)
-        self.assertEqual((out.get("status"), out.get("channel_id"), out.get("thread_ts")), ("timeout", CHANNEL, ROOT_TS))
-        self.assertRegex(out.get("request_id", ""), r"^[0-9a-f]{32}$")
+        for target, (_, _, channel) in IDENTITIES.items():
+            with self.subTest(target=target):
+                self.server.log.clear()
+                proc, out = self.run_helper("timeout", timeout="1", target=target)
+                self.assertEqual(proc.returncode, 2)
+                self.assertEqual(len(self.posts()), 1)
+                self.assertEqual((out.get("status"), out.get("channel_id"), out.get("thread_ts")), ("timeout", channel, ROOT_TS))
+                self.assertRegex(out.get("request_id", ""), r"^[0-9a-f]{32}$")
 
     def test_redirect_not_followed(self):
         proc, out = self.run_helper("post_redirect")

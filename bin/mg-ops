@@ -16,7 +16,14 @@ from decimal import Decimal
 from pathlib import Path
 
 PREFIX = 'MG_OPS_SLACK_'
-KEYS = ('BOT_TOKEN', 'SENDER_USER_ID', 'CHANNEL_ID', 'WORKSPACE_ID', 'LARI_USER_ID', 'LARI_BOT_ID')
+SHARED_KEYS = ('BOT_TOKEN', 'SENDER_USER_ID', 'WORKSPACE_ID')
+PROJECT_RE = r'[A-Za-z0-9][A-Za-z0-9._-]{0,39}'
+# target -> (user key, bot key, channel key, projects key or None); lari keeps its legacy channel key.
+TARGETS = {
+    'lari': ('LARI_USER_ID', 'LARI_BOT_ID', 'CHANNEL_ID', None),
+    'nic': ('NIC_USER_ID', 'NIC_BOT_ID', 'NIC_CHANNEL_ID', 'NIC_PROJECTS'),
+    'ava': ('AVA_USER_ID', 'AVA_BOT_ID', 'AVA_CHANNEL_ID', 'AVA_PROJECTS'),
+}
 
 class SafeParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
@@ -37,7 +44,7 @@ class RateLimit(Exception):
         self.delay = delay
 
 
-def config() -> dict[str, str]:
+def config(target: str) -> tuple[dict[str, str], list[str] | None]:
     path = Path(os.environ.get('MG_OPS_CONFIG', '~/.config/mg-ops/slack.env')).expanduser()
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -56,14 +63,35 @@ def config() -> dict[str, str]:
                 values[key.strip()] = value.strip()
     except (OSError, UnicodeError):
         raise Failure(f'cannot read config: {path}') from None
-    for key in KEYS:
+    for key in SHARED_KEYS:
         if not values.get(PREFIX + key):
             raise Failure(f'missing config key: {PREFIX + key}')
     if not values[PREFIX + 'BOT_TOKEN'].startswith('xoxb-'):
         raise Failure('invalid bot token format')
-    if not re.fullmatch(r'C[A-Z0-9]+', values[PREFIX + 'CHANNEL_ID']):
-        raise Failure('invalid channel ID')
-    return values
+    user_key, bot_key, channel_key, projects_key = TARGETS[target]
+    for key in (user_key, bot_key, channel_key, projects_key):
+        if key and not values.get(PREFIX + key):
+            raise Failure(f'missing config key: {PREFIX + key}')
+    if not re.fullmatch(r'[UW][A-Z0-9]+', values[PREFIX + user_key]):
+        raise Failure(f'invalid user ID: {PREFIX + user_key}')
+    if not re.fullmatch(r'B[A-Z0-9]+', values[PREFIX + bot_key]):
+        raise Failure(f'invalid bot ID: {PREFIX + bot_key}')
+    if not re.fullmatch(r'C[A-Z0-9]+', values[PREFIX + channel_key]):
+        raise Failure(f'invalid channel ID: {PREFIX + channel_key}')
+    for kind in range(3):
+        selected = PREFIX + TARGETS[target][kind]
+        for other_name, other_spec in TARGETS.items():
+            if other_name == target:
+                continue
+            other = PREFIX + other_spec[kind]
+            if values.get(other) and values[other] == values[selected]:
+                raise Failure(f'config keys must differ: {selected} and {other}')
+    projects = None
+    if projects_key:
+        projects = [label.strip() for label in values[PREFIX + projects_key].split(',')]
+        if any(not re.fullmatch(PROJECT_RE, label) for label in projects):
+            raise Failure(f'invalid project list: {PREFIX + projects_key}')
+    return values, projects
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -143,12 +171,14 @@ def positive(value: str) -> float:
 def main() -> int:
     parser = SafeParser(prog='mg-ops')
     ask = parser.add_subparsers(dest='command', required=True).add_parser('ask')
-    lari = ask.add_subparsers(dest='target', required=True).add_parser('lari', description='On timeout or ambiguity, never automatically resend. Verify manually whether Lari already executed the request before any manual SSH fallback.')
-    lari.add_argument('--project')
-    lari.add_argument('--timeout', type=positive, default=1200)
-    lari.add_argument('--poll-interval', type=positive, default=5)
-    lari.add_argument('--json', action='store_true')
-    lari.add_argument('question', nargs='+')
+    targets = ask.add_subparsers(dest='target', required=True)
+    for name in TARGETS:
+        sub = targets.add_parser(name, description=f'On timeout or ambiguity, never automatically resend. Verify manually whether {name.capitalize()} already executed the request before any manual SSH fallback.')
+        sub.add_argument('--project')
+        sub.add_argument('--timeout', type=positive, default=1200)
+        sub.add_argument('--poll-interval', type=positive, default=5)
+        sub.add_argument('--json', action='store_true')
+        sub.add_argument('question', nargs='+')
     args = parser.parse_args()
     request_id = None
     cfg = {}
@@ -157,9 +187,15 @@ def main() -> int:
         question = ' '.join(args.question).strip()
         if not question:
             raise Failure('question must not be empty')
-        if args.project is not None and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,39}', args.project):
+        if args.project is not None and not re.fullmatch(PROJECT_RE, args.project):
             raise Failure('invalid project label')
-        cfg = config()
+        cfg, allowed_projects = config(args.target)
+        user_key, bot_key, channel_key, _ = TARGETS[args.target]
+        if allowed_projects is not None:
+            if args.project is None:
+                raise Failure(f'--project is required for {args.target}')
+            if args.project not in allowed_projects:
+                raise Failure(f'project not allowed for {args.target}: {args.project}')
         get = lambda key: cfg[PREFIX + key]
         for attempt in range(3):
             try:
@@ -172,11 +208,11 @@ def main() -> int:
             except Transient:
                 raise Failure('auth.test: request failed') from None
         if (auth.get('team_id') != get('WORKSPACE_ID') or auth.get('user_id') != get('SENDER_USER_ID')
-                or not auth.get('bot_id') or auth.get('user_id') == get('LARI_USER_ID')):
+                or not auth.get('bot_id') or auth.get('user_id') == get(user_key)):
             raise Failure('auth.test: identity mismatch')
         request_id = uuid.uuid4().hex
-        channel = get('CHANNEL_ID')
-        text = f"<@{get('LARI_USER_ID')}> [mg-ops ask-lari {request_id}] {question}"
+        channel = get(channel_key)
+        text = f"<@{get(user_key)}> [mg-ops ask-{args.target} {request_id}] {question}"
         if args.project is not None:
             text += f"\nproject: {args.project}"
         try:
@@ -221,13 +257,13 @@ def main() -> int:
                         raise Transient('conversations.replies: invalid response')
                     failures = 0
                     for msg in messages:
-                        if (not isinstance(msg, dict) or msg.get('user') != get('LARI_USER_ID')
-                                or msg.get('bot_id') != get('LARI_BOT_ID') or msg.get('type') != 'message'
+                        if (not isinstance(msg, dict) or msg.get('user') != get(user_key)
+                                or msg.get('bot_id') != get(bot_key) or msg.get('type') != 'message'
                                 or msg.get('thread_ts') != root or not isinstance(msg.get('ts'), str)
                                 or msg['ts'] == root or not re.fullmatch(r'[0-9]{9,12}\.[0-9]{6}', msg['ts'])
                                 or not isinstance(msg.get('text'), str)):
                             continue
-                        match = re.fullmatch(r'\[mg-ops final ([0-9a-f]{32})\] (.+)', msg['text'], re.DOTALL)
+                        match = re.fullmatch(r'\[mg-ops final ([0-9a-f]{32})\]\s+(.+)', msg['text'], re.DOTALL)
                         if match and match.group(1) == request_id and match.group(2).strip():
                             replies.append((Decimal(msg['ts']), msg['ts'], match.group(2).strip()))
                     if time.monotonic() > deadline:
@@ -249,7 +285,7 @@ def main() -> int:
         if args.json:
             print(json.dumps({'status': 'timeout', 'outcome': 'unknown', 'request_id': request_id, 'channel_id': channel, 'thread_ts': root, 'timeout_seconds': args.timeout}), flush=True)
         else:
-            print(f'mg-ops ask lari: timeout after {args.timeout:g}s (request_id={request_id}, channel={channel}, thread_ts={root}); outcome unknown. Verify before retry or manual SSH fallback.', file=sys.stderr, flush=True)
+            print(f'mg-ops ask {args.target}: timeout after {args.timeout:g}s (request_id={request_id}, channel={channel}, thread_ts={root}); outcome unknown. Verify before retry or manual SSH fallback.', file=sys.stderr, flush=True)
         return 2
     except (Failure, Unknown) as exc:
         error = str(exc)
@@ -264,7 +300,7 @@ def main() -> int:
             print(json.dumps(payload), flush=True)
         else:
             where = ''.join(f', {key}={value}' for key, value in sent.items())
-            print(f'mg-ops ask lari: {status}: {error}' + (f' (request_id={request_id}{where}; outcome unknown; verify before any resend or manual SSH fallback)' if sent else ''), file=sys.stderr, flush=True)
+            print(f'mg-ops ask {args.target}: {status}: {error}' + (f' (request_id={request_id}{where}; outcome unknown; verify before any resend or manual SSH fallback)' if sent else ''), file=sys.stderr, flush=True)
         return 3 if status == 'unknown' else 1
 
 if __name__ == '__main__':
