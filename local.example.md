@@ -34,7 +34,7 @@ Which machines exist, what may and may not run there.
 
 ## Pipeline (`mg-pipeline`)
 
-- Reach the ops agent: `<command that asks a profile one question and prints the answer>`.
+- Reach the ops agent: `<command that asks a profile one question and prints the answer>`, one line per profile. With `mg-ops`: `~/.agents/bin/mg-ops ask <target> --project <label> "<question>"`; on exit 2 or 3 never resend or switch to SSH, reconcile first (`docs/mg-ops.md`).
 - `max_parallel`: 2
 - Notifications: `<how each ops profile messages the user>`.
 

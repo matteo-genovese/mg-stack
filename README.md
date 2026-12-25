@@ -34,8 +34,8 @@ Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets o
 | `skills/mg-pipeline` | Issue-driven pipeline: an ops agent drafts issues, T3 builds, auto-merge gate, deploy handoff |
 | `skills/mg-project-verification` | Per-repo `docs/verification.md`: how any agent runs and checks the real project |
 | `bin/mg-gate`, `bin/mg_rules.py` | The gate script and its rules |
-| `bin/mg-ops` | Slack ask-lari helper for T3, installed at `~/.agents/bin/mg-ops` |
-| `tests/` | Offline helper tests: `python3 tests/test_mg_ops.py` |
+| `bin/mg-ops` | Asks an ops agent (Lari, Nic, Ava) over Slack, installed at `~/.agents/bin/mg-ops`; see `docs/mg-ops.md` |
+| `tests/` | Offline helper tests: `python3 tests/test_mg_ops.py` and `python3 tests/test_mg_ops_delivery.py` |
 | `templates/` | Import-boundary and dead-code configs for projects (dependency-cruiser, knip, import-linter) |
 | `pi/AGENTS.md` | Lean instructions for the local model |
 | `local.example.md` | Template for your private overlay |
@@ -58,7 +58,7 @@ Accounts, machine names, local model servers and deploy routes never go in this 
 
 ## Changing mg-stack
 
-Run `python3 tests/test_mg_ops.py` for the offline helper tests. Before pushing a change:
+Run `python3 tests/test_mg_ops.py` and `python3 tests/test_mg_ops_delivery.py` for the offline helper tests. Before pushing a change:
 
 - **Instructions and skills:** keep `AGENTS.md` short (it loads in every session; Antigravity truncates rule files above 24,000 bytes). Every `skills/*/SKILL.md` needs a `name` equal to its folder and a `description` that says when to load it. Rename a skill everywhere it is referenced.
 - **`install.sh`:** run it twice against a throwaway home (`HOME=$(mktemp -d) ./install.sh`): the second run must print only the done line, and anything replaced must appear under `~/.agents/mg-stack-backups/`.
@@ -96,4 +96,4 @@ Also referenced by the `mg-*` skills. Install them from their sources (not pinne
 
 [MIT](LICENSE)
 
-When `mg-ops ask lari` times out (exit 2) or reports `unknown` (exit 3: the post may have reached Slack), never automatically resend the request. Verify manually, by `request_id` and `channel_id`, whether Lari already executed it before any manual SSH fallback.
+When `mg-ops ask` times out (exit 2) or reports `unknown` (exit 3: the post may have reached Slack), never automatically resend the request. Verify manually, by `request_id` and `channel_id`, whether the agent already executed it before any manual SSH fallback (`docs/mg-ops.md`).
