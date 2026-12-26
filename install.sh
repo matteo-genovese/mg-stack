@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # mg-stack installer: links this repo into ~/.agents and into each agent harness.
-# Usage: ./install.sh [--third-party]
-#   --third-party  also fetch the pinned third-party skills listed in README.md
+# Usage: ./install.sh [--third-party] [--security-tools]
+#   --third-party     also fetch the pinned third-party skills listed in README.md
+#   --security-tools  install/check local security tools for mg-gate and mg-security
 # Idempotent. Anything it would replace is moved to ~/.agents/mg-stack-backups/<timestamp>/.
 set -euo pipefail
 
@@ -72,7 +73,7 @@ install_core() {
     done
     link "${REPO}/pi/AGENTS.md" "${HOME}/.pi/agent/AGENTS.md"
     link "${REPO}/templates" "${AGENTS_DIR}/templates"
-    for tool in mg-gate mg_rules.py mg-ops; do
+    for tool in mg-gate mg_rules.py mg_gitleaks.py mg-ops; do
         link "${REPO}/bin/${tool}" "${AGENTS_DIR}/bin/${tool}"
     done
     for skill in "${REPO}"/skills/*/; do
@@ -185,7 +186,101 @@ install_third_party() {
     done
 }
 
+# Install or check the optional security tools used by mg-gate (gitleaks) and mg-security.
+install_security_tools() {
+    local missing_cli=() pkg
+    for pkg in gitleaks trivy nmap nuclei; do
+        command -v "${pkg}" >/dev/null 2>&1 || missing_cli+=("${pkg}")
+    done
+
+    if (( ${#missing_cli[@]} > 0 )); then
+        if command -v pacman >/dev/null 2>&1; then
+            local arch_pkgs=() need_nuclei=0
+            for pkg in "${missing_cli[@]}"; do
+                if [[ "${pkg}" == "nuclei" ]]; then
+                    need_nuclei=1
+                else
+                    arch_pkgs+=("${pkg}")
+                fi
+            done
+            if (( ${#arch_pkgs[@]} > 0 )); then
+                log "installing via pacman: ${arch_pkgs[*]}"
+                sudo pacman -S --needed --noconfirm "${arch_pkgs[@]}"
+            fi
+            if (( need_nuclei )); then
+                if command -v go >/dev/null 2>&1; then
+                    log "installing nuclei via go install"
+                    go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
+                else
+                    log "nuclei not in pacman extra; install via AUR or: go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"
+                fi
+            fi
+        elif command -v brew >/dev/null 2>&1; then
+            log "installing via brew: ${missing_cli[*]}"
+            brew install "${missing_cli[@]}"
+        elif command -v apt-get >/dev/null 2>&1; then
+            for pkg in "${missing_cli[@]}"; do
+                if [[ "${pkg}" == "nmap" ]]; then
+                    log "installing nmap via apt-get"
+                    sudo apt-get update && sudo apt-get install -y nmap
+                else
+                    log "${pkg} missing: install from its official release/repo (apt ships outdated or no packages)"
+                fi
+            done
+        else
+            log "missing security CLI tool(s): ${missing_cli[*]} (install via your package manager)"
+        fi
+    fi
+
+    if ! command -v semgrep >/dev/null 2>&1 && [[ ! -x "${HOME}/.local/bin/semgrep" ]]; then
+        if command -v uv >/dev/null 2>&1; then
+            log "installing semgrep via uv tool"
+            uv tool install semgrep
+        elif command -v brew >/dev/null 2>&1; then
+            log "installing semgrep via brew"
+            brew install semgrep
+        elif command -v pipx >/dev/null 2>&1; then
+            log "installing semgrep via pipx"
+            pipx install semgrep
+        else
+            log "semgrep missing: install with 'uv tool install semgrep' or 'pipx install semgrep'"
+        fi
+    fi
+
+    if ! command -v docker >/dev/null 2>&1; then
+        log "docker not found: OWASP ZAP runs via container (ghcr.io/zaproxy/zaproxy:stable)"
+    fi
+
+    local still_missing=()
+    for pkg in gitleaks trivy nmap nuclei semgrep; do
+        if ! command -v "${pkg}" >/dev/null 2>&1 && [[ ! -x "${HOME}/.local/bin/${pkg}" ]]; then
+            still_missing+=("${pkg}")
+        fi
+    done
+    if (( ${#still_missing[@]} > 0 )); then
+        log "security tools still missing: ${still_missing[*]}"
+    else
+        log "security tools ready: gitleaks, semgrep, trivy, nmap, nuclei (OWASP ZAP via docker)"
+    fi
+}
+
 main() {
+    local with_third_party=0 with_security_tools=0 arg
+    for arg in "$@"; do
+        case "${arg}" in
+            --third-party) with_third_party=1 ;;
+            --security-tools) with_security_tools=1 ;;
+            -h|--help)
+                printf '%s\n' "Usage: $0 [--third-party] [--security-tools]"
+                exit 0
+                ;;
+            *)
+                log "unknown option: ${arg} (usage: $0 [--third-party] [--security-tools])"
+                exit 2
+                ;;
+        esac
+    done
+
     local missing=() tool
     for tool in git jq python3; do
         command -v "${tool}" >/dev/null 2>&1 || missing+=("${tool}")
@@ -196,7 +291,8 @@ main() {
     fi
     install_core
     configure_claude_hook
-    [[ "${1:-}" == "--third-party" ]] && install_third_party
+    (( with_third_party )) && install_third_party
+    (( with_security_tools )) && install_security_tools
     configure_antigravity
     log "done. Private details go in ${AGENTS_DIR}/local.md (never in this repo)."
 }

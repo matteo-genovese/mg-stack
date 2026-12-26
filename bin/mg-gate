@@ -16,6 +16,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from mg_gitleaks import check_gitleaks  # noqa: E402
 from mg_rules import (  # noqa: E402
     check_added_lines, check_catch_all_name, check_size, is_source,
 )
@@ -75,10 +76,18 @@ def added_lines_since(base: str | None, path: str) -> list[tuple[int, str]]:
     return added
 
 
-def changed_files(base: str | None) -> list[str]:
+def changed_files(base: str | None) -> tuple[list[str], list[str]]:
     tracked = git_paths("diff", "--name-only", "--diff-filter=ACMR", base) if base else git_paths("ls-files")
     untracked = git_paths("ls-files", "--others", "--exclude-standard")
-    return sorted(set(tracked + untracked))
+    return sorted(set(tracked + untracked)), untracked
+
+
+def has_commits_since(base: str | None) -> bool:
+    if not base:
+        return False
+    base_sha = git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+    head_sha = git("rev-parse", "--verify", "--quiet", "HEAD")
+    return bool(base_sha and head_sha and base_sha.strip() != head_sha.strip())
 
 
 def run_diff_mode(base: str | None) -> int:
@@ -86,14 +95,16 @@ def run_diff_mode(base: str | None) -> int:
     if top is None:
         print("mg-gate: not inside a git repository", file=sys.stderr)
         return 1
-    os.chdir(top.strip())
+    repo_root = top.strip()
+    os.chdir(repo_root)
     if base is not None and git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}") is None:
         print(f"mg-gate: unknown base '{base}'", file=sys.stderr)
         return 2
     base = base or default_base()
     findings = []
     try:
-        for path in changed_files(base):
+        paths, untracked = changed_files(base)
+        for path in paths:
             if not is_source(path) or not os.path.isfile(path):
                 continue
             with open(path, encoding="utf-8", errors="replace") as handle:
@@ -103,6 +114,7 @@ def run_diff_mode(base: str | None) -> int:
             added = added_lines_since(base, path)
             findings += check_size(path, text, previous, added)
             findings += check_added_lines(path, added)
+        findings += check_gitleaks(repo_root, base, has_commits_since(base), untracked)
     except GitError as error:
         print(f"mg-gate: {error}", file=sys.stderr)
         return 2
