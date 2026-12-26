@@ -15,7 +15,7 @@ Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets o
 
 - **Cheap by default, frontier when it matters.** A coordinator (Opus) writes the spec and routes the work: free OpenCode models and a local model take direct, well-specified tasks; a frontier implementer takes big, important code; an independent reviewer (GPT Sol) checks it before anything ships, and a three-provider council settles hard technical decisions.
 - **Spec before code.** Every non-trivial task starts by checking whether the thing already exists, grilling the user until nothing is ambiguous, and writing a spec that is also the delegation plan: which slices run in parallel, who builds each one.
-- **Rules that are enforced, not just written.** `mg-gate` checks changed code for size limits, catch-all modules, swallowed errors, type escape hatches and secrets. A mistake that happens twice becomes a gate, a type or a lint rule, never more prose.
+- **Rules that are enforced, not just written.** `mg-gate` checks changed code for size limits, catch-all modules, swallowed errors, type escape hatches and secrets (with `gitleaks` in diff mode when installed). A mistake that happens twice becomes a gate, a type or a lint rule, never more prose.
 - **Lean tests.** E2E through the real entry point, unit tests only for pure logic, proof before done, few permanent tests.
 - **Where it helps.** In our own small evals (same model with and without mg-stack), simple tasks come out the same either way. The difference shows on the tricky ones: mg-stack agents decline invented review findings instead of bloating the diff, and stop piling code into oversized files. The second only held once `mg-gate` enforced it; written in a skill alone, it was ignored.
 
@@ -29,11 +29,12 @@ Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets o
 | `skills/mg-architecture` | File responsibility and size, backend layers, frontend slices, refactors |
 | `skills/mg-quality` | Definition of Done and the automated gates |
 | `skills/mg-testing` | Lean testing and real-surface verification |
+| `skills/mg-security` | Pre-prod security gate (SAST, Trivy, DAST, local-model PoC triage) |
 | `skills/mg-interface` | UI, copy, public websites, SEO |
 | `skills/mg-web-team` | Team, brand strategy and handoffs for new sites and redesigns |
 | `skills/mg-pipeline` | Issue-driven pipeline: an ops agent drafts issues, T3 builds, auto-merge gate, deploy handoff |
 | `skills/mg-project-verification` | Per-repo `docs/verification.md`: how any agent runs and checks the real project |
-| `bin/mg-gate`, `bin/mg_rules.py` | The gate script and its rules |
+| `bin/mg-gate`, `bin/mg_rules.py`, `bin/mg_gitleaks.py` | The gate script, its rules, and optional `gitleaks` integration |
 | `bin/mg-ops` | Asks an ops agent (Lari, Nic, Ava) over Slack, installed at `~/.agents/bin/mg-ops`; see `docs/mg-ops.md` |
 | `tests/` | Offline helper tests: `python3 tests/test_mg_ops.py` and `python3 tests/test_mg_ops_delivery.py` |
 | `templates/` | Import-boundary and dead-code configs for projects (dependency-cruiser, knip, import-linter) |
@@ -46,8 +47,9 @@ Built to run inside [T3 Code](https://github.com/pingdotgg/t3code), which lets o
 ```sh
 git clone https://github.com/matteo-genovese/mg-stack ~/Projects/mg-stack
 cd ~/Projects/mg-stack
-./install.sh                # core: links AGENTS.md, skills, gate, hooks
-./install.sh --third-party  # also fetch the pinned third-party skills below
+./install.sh                   # core: links AGENTS.md, skills, gate, hooks
+./install.sh --third-party     # also fetch the pinned third-party skills below
+./install.sh --security-tools  # also install/check gitleaks, semgrep, trivy, nmap, nuclei (+ docker for ZAP)
 ```
 
 The installer links `~/.agents/AGENTS.md` to this repo and points `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md` and `~/.gemini/GEMINI.md` at it. It exposes the skills in `~/.agents/skills`, `~/.claude/skills` and `~/.codex/skills`, links `~/.gemini/config/skills` (Antigravity's global skills folder) to it, and adds the `mg-gate` hook to Claude Code. Anything it replaces is moved to `~/.agents/mg-stack-backups/`, not deleted.

@@ -11,6 +11,7 @@ Global instructions for every coding agent. This file holds only what always app
 | write or restructure code | `mg-architecture` and `mg-quality` |
 | write tests or verify a change | `mg-testing` |
 | touch UI, user-facing copy, a public website or SEO | `mg-interface` |
+| run a pre-prod security gate, security audit or authorized pentest | `mg-security` |
 | audit a codebase or plan improvements, when asked | `improve` |
 | run a pipeline dispatcher round or work a pipeline issue | `mg-pipeline` |
 

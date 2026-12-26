@@ -15,6 +15,7 @@ One line per provider instance, as `orchestrator_capabilities` shows them (match
 - Server: `<host:port>`, quantization `<quant>`
 - Limits: keep input ≤ ~<N>k tokens per slice; one inference slot.
 - `thinking`: `off` for mechanical work, `low` for a chore with some logic or a retry; never the host default if it is slow.
+- Security (`mg-security`): note here if the local model is uncensored and designated for scanner triage + authorized PoC verification.
 
 ## Free model ledger
 
